@@ -1562,6 +1562,7 @@ window.FSL_ICE = { iceServers: [
 ] };
 (function () {
   var base = window.FSL_ICE.iceServers.slice();
+  var tries = 0;
   function pull() {
     var u = window.FSL_TURN_URL;
     if (!u || u.indexOf('http') !== 0) return;
@@ -1569,8 +1570,10 @@ window.FSL_ICE = { iceServers: [
       var list = Array.isArray(j) ? j : (j && j.iceServers);
       if (!Array.isArray(list)) return;
       var turn = list.filter(function (x) { return x && x.username; });
-      if (turn.length) window.FSL_ICE.iceServers = base.concat(turn);
-    }).catch(function () {});
+      if (!turn.length) throw new Error('turn yok');
+      window.FSL_ICE.iceServers = base.concat(turn);
+      window.FSL_TURN_OK = true; tries = 0;
+    }).catch(function () { if (++tries < 6) setTimeout(pull, 3000 * tries); });
   }
   pull();
   setInterval(pull, 30 * 60 * 1000);
@@ -1704,25 +1707,31 @@ window.__kv = (() => {
   /* ---------- eşleşme: 6 haneli kod, bir kez ---------- */
   const rnd = () => Math.random().toString(36).slice(2, 10);
   function fslId() { let i = window.__fslid || null; try { i = i || localStorage.getItem('fisilti-id'); } catch (e) {} if (!i) { i = 'g_' + rnd(); try { localStorage.setItem('fisilti-id', i); } catch (e) {} } window.__fslid = i; return i; }
-  function Link(id, onChan, onTaken) {
+  /* iki sinyal sunucusu: biri çalışmazsa diğeri devreye girer */
+  const SERVERS = [
+    (id, tok) => window.FSL_TURN_URL.replace(/^http/, 'ws') + '/peerjs?id=' + id + '&token=' + tok,
+    (id, tok) => 'wss://0.peerjs.com/peerjs?key=peerjs&version=1.5.4&id=' + id + '&token=' + tok
+  ];
+  function Link(id, onChan, onTaken, srv) {
     const ICE = window.FSL_ICE, pcs = {}, q = {};
-    let ws, hb, dead = false, ok, ev = null; const rdy = new Promise((r) => ok = r);
+    let ws, hb, dead = false, ok, ev = null; const mine = new Set(), theirs = new Set(); let state = '-'; const typ = (c, set) => { const x = / typ (\w+)/.exec((c && c.candidate) || ''); if (x) set.add(x[1]); }; const rdy = new Promise((r) => ok = r);
     const sig = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
-    const mk = (p) => { try { pcs[p] && pcs[p].close(); } catch (e) {} const pc = new RTCPeerConnection(ICE); pcs[p] = pc; q[p] = []; pc.onicecandidate = (e) => e.candidate && sig({ type: 'CANDIDATE', dst: p, payload: { c: e.candidate } }); return pc; };
+    const mk = (p) => { try { pcs[p] && pcs[p].close(); } catch (e) {} const pc = new RTCPeerConnection(ICE); pcs[p] = pc; q[p] = []; pc.oniceconnectionstatechange = () => { state = pc.iceConnectionState; }; pc.onicecandidate = (e) => e.candidate && (typ(e.candidate, mine), sig({ type: 'CANDIDATE', dst: p, payload: { c: e.candidate } })); return pc; };
     const drain = async (p) => { const pc = pcs[p]; while (q[p] && q[p].length) try { await pc.addIceCandidate(q[p].shift()); } catch (e) {} };
-    const token = rnd();
+    const token = fslId();
     const open = () => {
-      ws = new WebSocket(window.FSL_TURN_URL.replace(/^http/, 'ws') + '/peerjs?id=' + id + '&token=' + token);
-      ws.onopen = () => { ok(); hb = setInterval(() => sig({ type: 'HEARTBEAT' }), 5000); };
+      ws = new WebSocket(SERVERS[srv || 0](id, token));
+      ws.onopen = () => { hb = setInterval(() => sig({ type: 'HEARTBEAT' }), 5000); };
       ws.onmessage = async (e) => {
         let m; try { m = JSON.parse(e.data); } catch (x) { return; }
         const p = m.src, d = m.payload || {};
         try {
+          if (m.type === 'OPEN') ok();
           ev && ev(m.type);
           if (m.type === 'ID-TAKEN') { dead = true; onTaken && onTaken(); }
           else if (m.type === 'OFFER') { const pc = mk(p); pc.ondatachannel = (x) => onChan(x.channel); await pc.setRemoteDescription(d.s); await drain(p); const a = await pc.createAnswer(); await pc.setLocalDescription(a); sig({ type: 'ANSWER', dst: p, payload: { s: pc.localDescription } }); }
           else if (m.type === 'ANSWER') { const pc = pcs[p]; if (pc) { await pc.setRemoteDescription(d.s); await drain(p); } }
-          else if (m.type === 'CANDIDATE') { const pc = pcs[p]; if (!pc) return; if (pc.remoteDescription) await pc.addIceCandidate(d.c); else q[p].push(d.c); }
+          else if (m.type === 'CANDIDATE') { typ(d.c, theirs); const pc = pcs[p]; if (!pc) return; if (pc.remoteDescription) await pc.addIceCandidate(d.c); else q[p].push(d.c); }
         } catch (x) {}
       };
       ws.onclose = () => { clearInterval(hb); ev && ev('CLOSED'); if (!dead) setTimeout(open, 3000); };
@@ -1732,66 +1741,68 @@ window.__kv = (() => {
       ready: rdy,
       kick() { try { ws.close(); } catch (e) {} },
       on(f) { ev = f; },
+      diag() { return 'TURN ' + (window.FSL_TURN_OK ? 'var' : 'YOK') + ' · ben: ' + ([...mine].join(',') || '-') + ' · o: ' + ([...theirs].join(',') || '-') + ' · ' + state; },
       async dial(dst) { await rdy; const pc = mk(dst), dc = pc.createDataChannel('f'); await pc.setLocalDescription(await pc.createOffer()); sig({ type: 'OFFER', dst, payload: { s: pc.localDescription } }); return dc; },
       close() { dead = true; clearInterval(hb); try { ws.close(); } catch (e) {} Object.values(pcs).forEach((p) => { try { p.close(); } catch (e) {} }); }
     };
   }
 
-  function linkSheet() {
-    const pair = JSON.parse(localStorage.getItem('fisilti-pair') || 'null'); if (!pair) return;
-    const sh = document.createElement('div'); sh.className = 'sheet';
-    sh.innerHTML = '<div class="sheet-card"><h2>Kod :</h2><div id="lc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><p id="ls">Siteyi aç, bu kodu yaz ve Bağlan de. Site senin hesabınla açılır. Bu ekran açık kalsın, kodu kimseyle paylaşma.</p><button class="sheet-btn" type="button">Kapat</button></div>';
-    document.body.append(sh);
-    let host = null;
-    const open = () => {
-      const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)); sh.querySelector('#lc').textContent = code;
-      host = Link('fsl' + code, (ch) => { ch.onmessage = (e) => {
-        let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t !== 'hello') return;
-        const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k !== 'fisilti-local-db' && v.length < 4000) ls[k] = v; }
-        ch.send(JSON.stringify({ t: 'link', me: fslId(), pair, ls })); sh.querySelector('#ls').textContent = 'Bağlandı ✓';
-      }; }, () => { host.close(); open(); });
-    };
-    open();
-    sh.querySelector('button').onclick = () => { host.close(); sh.remove(); };
-  }
   function gate() {
     return new Promise((done) => {
+      try { const old = JSON.parse(localStorage.getItem('fisilti-pair') || 'null'); if (old && old.v !== 2) localStorage.removeItem('fisilti-pair'); } catch (e) { localStorage.removeItem('fisilti-pair'); }
       if (localStorage.getItem('fisilti-pair')) return done();
       const app = document.querySelector('.app'); app.hidden = true;
       const sh = document.createElement('div'); sh.className = 'sheet';
-      sh.innerHTML = '<div class="sheet-card"><h2>A&lt;3A</h2><div id="gc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><p id="gh">Kod hazırlanıyor…</p><input class="sheet-in" id="gi" inputmode="numeric" maxlength="6" placeholder="······" style="letter-spacing:.3em"><button class="sheet-btn" id="gb" disabled>Bağlan</button><p id="gs" role="status">bebisimmmmmmmmm koduuu soylee banaaa</p></div>';
+      sh.innerHTML = '<div class="sheet-card"><h2>A&lt;3A</h2><button class="sheet-btn" id="sb" type="button">💗 Sevgilime git</button><input class="sheet-in" id="si" placeholder="gizli kelime" autocomplete="off" autocapitalize="none" spellcheck="false" hidden><button class="sheet-btn" id="so" type="button" hidden>Gir</button><div id="gc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><p id="gh">Kod hazırlanıyor…</p><input class="sheet-in" id="gi" inputmode="numeric" maxlength="6" placeholder="······" style="letter-spacing:.3em"><button class="sheet-btn" id="gb" disabled>Bağlan</button><p id="gs" role="status">bebisimmmmmmmmm koduuu soylee banaaa</p></div>';
       document.body.append(sh);
-      const gc = sh.querySelector('#gc'), gi = sh.querySelector('#gi'), gb = sh.querySelector('#gb'), gs = sh.querySelector('#gs'), me = fslId();
+      const $s = (q) => sh.querySelector(q), gc = $s('#gc'), gh = $s('#gh'), gi = $s('#gi'), gb = $s('#gb'), gs = $s('#gs'), si = $s('#si'), so = $s('#so'), me = fslId();
       const say = (t) => { gs.textContent = t; };
-      let host = null, busy = null, finished = false;
-      const save = (pid, peer, r) => localStorage.setItem('fisilti-pair', JSON.stringify({ pid, peer, r }));
-      const finish = () => { if (finished) return; finished = true; setTimeout(() => { host && host.close(); busy && busy.close(); sh.remove(); app.hidden = false; done(); }, 700); };
+      let hosts = [], busy = null, finished = false, joining = false;
+      const closeAll = () => { hosts.forEach((h) => h.close()); busy && busy.close(); };
+      const save = (pid, peer, r, fix) => localStorage.setItem('fisilti-pair', JSON.stringify({ v: 2, pid, peer, r, fix }));
+      const finish = (wait) => { if (finished) return; finished = true; setTimeout(() => { closeAll(); sh.remove(); app.hidden = false; done(); }, wait || 700); };
       const mkHost = () => {
+        hosts.forEach((h) => h.close());
         const code = String(Math.floor(100000 + Math.random() * 900000)); gc.textContent = code;
-        host = Link('fsl' + code, (ch) => { ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'hello' && !finished && (!busy || me < m.id)) { const pid = rnd() + rnd(); save(pid, m.id, 'a'); ch.send(JSON.stringify({ t: 'pair', pid, id: me })); finish(); } }; }, () => { host.close(); mkHost(); });
-        const gh = sh.querySelector('#gh'); gh.textContent = 'Kod hazırlanıyor…';
-        host.on((type) => { if (type === 'OPEN') gh.textContent = 'Kod hazır ✓'; else if (type === 'CLOSED') gh.textContent = 'Sunucuya bağlanılıyor, kod henüz geçerli değil…'; });
+        gh.textContent = 'Kod hazırlanıyor…';
+        hosts = SERVERS.map((x, n) => {
+          const h = Link('fsl' + code, (ch) => { ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'hello' && !finished && (!joining || me < m.id)) { const pid = rnd() + rnd(); save(pid, m.id, 'a'); ch.send(JSON.stringify({ t: 'pair', pid, id: me })); finish(); } }; }, () => { mkHost(); }, n);
+          h.on((type) => { if (type === 'OPEN') gh.textContent = 'Kod hazır ✓'; });
+          return h;
+        });
       };
       mkHost();
-      const back = () => { if (finished) return document.removeEventListener('visibilitychange', back); if (!document.hidden && host) host.kick(); };
+      const back = () => { if (finished) return document.removeEventListener('visibilitychange', back); if (!document.hidden) hosts.forEach((h) => h.kick()); };
       document.addEventListener('visibilitychange', back);
+
+      $s('#sb').addEventListener('click', () => { si.hidden = so.hidden = false; si.focus(); });
+      const secret = () => {
+        if (finished) return;
+        if (si.value.trim().toLowerCase() !== 'novrxkalpada') { say('Kelime yanlış, tekrar dene.'); return; }
+        save('nvrxkalpada', null, 'a', 1); so.disabled = true; si.blur();
+        say('geliyorummmmmm sevgilimmmmmmmmm bekleeee😍🤍'); finish(2500);
+      };
+      so.addEventListener('click', secret);
+      si.addEventListener('keydown', (e) => { if (e.key === 'Enter') secret(); });
+
       gi.addEventListener('input', () => { gi.value = gi.value.replace(/\D/g, ''); gi.style.borderColor = ''; gb.disabled = gi.value.length !== 6; });
-      gb.addEventListener('click', async () => {
-        gb.disabled = true; const code = gi.value;
-        busy = Link('fslc' + rnd(), () => {});
-        let answered = false, online = false, t = null;
-        const bad = (why) => { if (finished) return; clearTimeout(t); gi.style.borderColor = '#c0262b'; gb.disabled = false; busy && busy.close(); busy = null;
-          say(why || (!online ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : !answered ? 'Karşıdan cevap yok. Kod doğru mu, onun uygulaması açık mı?' : 'Telefonlar birbirine doğrudan bağlanamadı. İkiniz de Wi-Fi deneyin ya da biraz sonra tekrar deneyin.')); };
-        if (code === gc.textContent) { bad('Bu senin kodun. Karşındakinin kodunu yaz.'); return; }
-        say('Bağlanılıyor…'); t = setTimeout(() => bad(), 20000);
-        busy.on((type) => { if (type === 'ANSWER') answered = true; else if (type === 'EXPIRE') bad('Bu kod bulunamadı. Onun ekranındaki güncel kodu yaz.'); });
-        busy.ready.then(() => { online = true; });
-        try {
-          const ch = await busy.dial('fsl' + code);
+      const tryServer = (code, n) => new Promise((res) => {
+        const L = busy = Link('fslc' + rnd(), () => {}, null, n);
+        const fail = () => { clearTimeout(t); L.close(); res(false); };
+        const t = setTimeout(fail, 12000);
+        L.on((type) => { if (type === 'EXPIRE') fail(); });
+        L.dial('fsl' + code).then((ch) => {
           ch.onopen = () => ch.send(JSON.stringify({ t: 'hello', id: me }));
-          ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'pair') { clearTimeout(t); save(m.pid, m.id, 'b'); finish(); }
-            else if (m.t === 'link') { clearTimeout(t); finished = true; Object.entries(m.ls || {}).forEach(([k, v]) => localStorage.setItem(k, v)); localStorage.setItem('fisilti-id', m.me); localStorage.setItem('fisilti-pair', JSON.stringify(Object.assign({}, m.pair, { w: 1 }))); location.reload(); } };
-        } catch (e) { bad(); }
+          ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'pair') { clearTimeout(t); save(m.pid, m.id, 'b'); finish(); res(true); } };
+        }).catch(fail);
+      });
+      gb.addEventListener('click', async () => {
+        const code = gi.value;
+        if (code === gc.textContent) { say('Bu senin kodun. Karşındakinin kodunu yaz.'); return; }
+        gb.disabled = true; joining = true; say('Bağlanılıyor…');
+        for (let n = 0; n < SERVERS.length && !finished; n++) if (await tryServer(code, n)) return;
+        joining = false;
+        if (!finished) { gi.style.borderColor = '#c0262b'; gb.disabled = false; say('Bağlanamadı. Kodu kontrol et, onun uygulaması açık olsun ve tekrar dene.'); }
       });
     });
   }
@@ -1980,18 +1991,24 @@ window.__kv = (() => {
       const pair = JSON.parse(localStorage.getItem('fisilti-pair') || 'null');
       if (pair) {
         peerId = pair.peer;
-        const SLOTS = ['a', 'aw', 'b', 'bw'], slot = pair.r + (pair.w ? 'w' : '');
-        let L = null;
-        const start = () => { L = Link('fp' + pair.pid + slot, wire, () => { try { L.close(); } catch (e) {} setTimeout(start, 10000); }); };
-        start();
-        const dialed = {};
-        const dialAll = () => SLOTS.slice(0, SLOTS.indexOf(slot)).forEach((t) => {
-          const d = dialed[t] || (dialed[t] = { dc: null, at: 0 });
-          if (d.dc && d.dc.readyState === 'open') return;
-          if (Date.now() - d.at < (d.dc && d.dc.readyState === 'connecting' ? 25000 : 8000)) return;
-          d.at = Date.now(); L.dial('fp' + pair.pid + t).then((dc) => { d.dc = dc; wire(dc); }).catch(() => {});
-        });
-        setInterval(dialAll, 3000);
+        const nets = SERVERS.map((x, n) => ({ n, slot: pair.r, L: null, dc: null, at: 0 }));
+        const start = (net) => {
+          net.L = Link('fp' + pair.pid + net.slot, wire, () => {
+            net.L.close();
+            /* gizli kelimede yer doluysa diğer yeri al */
+            if (pair.fix) net.slot = net.slot === 'a' ? 'b' : 'a';
+            setTimeout(() => start(net), pair.fix ? 1500 : 10000);
+          }, net.n);
+        };
+        nets.forEach(start);
+        let turn = 0;
+        setInterval(() => {
+          if (live().length) return;
+          const net = nets[turn++ % nets.length];
+          if (net.slot !== 'b') return;
+          if (Date.now() - net.at < (net.dc && net.dc.readyState === 'connecting' ? 25000 : 8000)) return;
+          net.at = Date.now(); net.L.dial('fp' + pair.pid + 'a').then((dc) => { net.dc = dc; wire(dc); }).catch(() => {});
+        }, 3000);
         setInterval(() => tx({ t: 'pr', p: mine, id: tabId }), 3000);
       }
       return {
@@ -3399,8 +3416,7 @@ window.__kv = (() => {
       ['\u{1F464}  Profilim', editName],
       ['\u{1F4C1}  Gönderilen dosyalar', openFiles],
       ['\u{1F3A8}  Tema', openTheme],
-      ['\u{1F497}  Tepki emojileri', openReacts],
-      ['\u{1F511}  Kod', linkSheet]
+      ['\u{1F497}  Tepki emojileri', openReacts]
     ].forEach(([label, fn]) => {
       const b = mk('button', '', label); b.type = 'button';
       b.addEventListener('click', () => { closeMore(); fn(); });
