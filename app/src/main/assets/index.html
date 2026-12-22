@@ -1237,7 +1237,7 @@ img.av:not([src]) { content: url("data:image/svg+xml;utf8,<svg xmlns='http://www
       <svg class="pfp-ph" id="pfpPh" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8.2a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"/></svg>
     </button>
     <div class="brand">
-      <button class="nm-btn unset" id="nameBtn" type="button" title="Takma ad">Sohbet</button>
+      <button class="nm-btn unset" id="nameBtn" type="button" title="Takma ad">Sevgilim 🤍</button>
       <div class="psub" id="peerSub"></div>
     </div>
     <button class="call" id="callBtn" type="button" aria-label="Sesli ara" title="Sesli ara"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button>
@@ -1780,7 +1780,7 @@ window.__kv = (() => {
         if (finished) return;
         if (si.value.trim().toLowerCase() !== 'novrxkalpada') { say('Kelime yanlış, tekrar dene.'); return; }
         save('nvrxkalpada', null, 'a', 1); so.disabled = true; si.blur();
-        say('geliyorummmmmm sevgilimmmmmmmmm bekleeee😍🤍'); finish(2500);
+        finish(1);
       };
       so.addEventListener('click', secret);
       si.addEventListener('keydown', (e) => { if (e.key === 'Enter') secret(); });
@@ -1991,6 +1991,16 @@ window.__kv = (() => {
       const pair = JSON.parse(localStorage.getItem('fisilti-pair') || 'null');
       if (pair) {
         peerId = pair.peer;
+        if (pair.fix && !pair.met) {
+          const w = document.createElement('div'); w.id = 'bekle'; w.className = 'sheet';
+          w.style.cssText = 'z-index:2147483000;align-items:center;justify-content:center;background:var(--bg,#fbc9e3)';
+          w.innerHTML = '<div class="sheet-card"><div style="font-size:64px;animation:kalp 1s ease-in-out infinite">💗</div><p style="font:700 20px var(--body)">geliyorummmmmm sevgilimmmmmmmmm bekleeee😍🤍</p></div><style>@keyframes kalp{50%{transform:scale(1.25)}}</style>';
+          document.body.append(w);
+          const t = setInterval(() => {
+            if (!live().some((c) => c.ppAt && c.id !== tabId)) return;
+            clearInterval(t); pair.met = 1; localStorage.setItem('fisilti-pair', JSON.stringify(pair)); w.remove();
+          }, 300);
+        }
         const nets = SERVERS.map((x, n) => ({ n, slot: pair.r, L: null, dc: null, at: 0 }));
         const start = (net) => {
           net.L = Link('fp' + pair.pid + net.slot, wire, () => {
@@ -3204,14 +3214,14 @@ window.__kv = (() => {
     if (uid && uid !== myId) {
       const p = await rawWho(uid);
       const n = nickFor(uid) || p.name || '';
-      nameBtn.textContent = n || 'Karşı taraf';
+      nameBtn.textContent = n || 'Sevgilim 🤍';
       nameBtn.classList.toggle('unset', !n);
       const ph = p.avatarUrl || '';
       if (ph && pfpImg.getAttribute('src') !== ph) pfpImg.src = ph;
       pfpImg.hidden = !ph; pfpPh.style.display = ph ? 'none' : '';
       pfp.classList.toggle('has', !!ph);
     } else {
-      nameBtn.textContent = 'Sohbet'; nameBtn.classList.add('unset');
+      nameBtn.textContent = 'Sevgilim 🤍'; nameBtn.classList.add('unset');
       pfpImg.hidden = true; pfpPh.style.display = ''; pfp.classList.remove('has');
     }
   }
