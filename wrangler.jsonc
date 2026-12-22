@@ -1,5 +1,8 @@
 { 
   "name": "a3a-turn", 
   "main": "cloudflare-worker/worker.js", 
-  "compatibility_date": "2026-12-21" 
+  "compatibility_date": "2026-12-21",
+  "keep_vars": true,
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "hub-1", "new_sqlite_classes": ["Hub"] }]
 }

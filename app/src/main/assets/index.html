@@ -1712,7 +1712,7 @@ window.__kv = (() => {
     const drain = async (p) => { const pc = pcs[p]; while (q[p] && q[p].length) try { await pc.addIceCandidate(q[p].shift()); } catch (e) {} };
     const token = rnd();
     const open = () => {
-      ws = new WebSocket('wss://0.peerjs.com/peerjs?key=peerjs&id=' + id + '&token=' + token);
+      ws = new WebSocket(window.FSL_TURN_URL.replace(/^http/, 'ws') + '/peerjs?id=' + id + '&token=' + token);
       ws.onopen = () => { ok(); hb = setInterval(() => sig({ type: 'HEARTBEAT' }), 5000); };
       ws.onmessage = async (e) => {
         let m; try { m = JSON.parse(e.data); } catch (x) { return; }
