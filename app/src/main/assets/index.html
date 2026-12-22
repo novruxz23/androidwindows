@@ -1074,6 +1074,13 @@ img.av:not([src]) { content: url("data:image/svg+xml;utf8,<svg xmlns='http://www
 .gift.wrap .gmsg.k-seker { margin-inline: 20px; }
 .gift.wrap .gmsg.k-bulut { margin-top: 14px; }
 .gift.wrap .gmsg.cover.cover { margin: 0 !important; }
+#son10 { display: none; }
+:root.sinema #son10 { display: grid; place-items: center; flex: none; min-width: 40px; height: 36px; align-self: center; margin-right: 4px; padding: 0 8px; border: 1.5px solid #ff6fb0; border-radius: 99px; background: none; color: #ff8fc4; font: 700 13px var(--body); cursor: pointer; }
+:root.sinema, :root.sinema[data-theme], :root.sinema[data-kawaii] { --bg: #0d0710 !important; --surface: #1b0f20 !important; --fg: #ffe4f1 !important; --muted: #b98aa8 !important; --line: #3d2142 !important; --mine: #b8266f !important; --mine-fg: #fff !important; --theirs: #241329 !important; --theirs-fg: #ffe4f1 !important; --accent: #e84393 !important; --accent-fg: #fff !important; --glow1: #2a0f2c !important; --glow2: #1d0a1c !important; --shadow: rgba(0,0,0,.55) !important; --ring: rgba(232,67,147,.3) !important; color-scheme: dark; }
+:root.sinema .bg::after { content: ""; position: absolute; inset: 0; z-index: 5; background: linear-gradient(180deg, rgba(16,4,18,.8), rgba(30,6,28,.72) 55%, rgba(10,2,12,.85)); }
+:root.sinema .field { background: #1b0f20 !important; }
+:root.sinema .field textarea { color: #ffe4f1 !important; }
+:root.sinema #mpFab, :root.sinema #mpBox { display: none !important; }
 .gift .ghint { margin-top: 6px; color: var(--muted); font-weight: 600; }
 .gift.open .ghint { display: none; }
 @keyframes wig { 0%,70%,100% { rotate: 0deg; } 76% { rotate: -9deg; } 82% { rotate: 8deg; } 88% { rotate: -5deg; } 94% { rotate: 2deg; } }
@@ -1694,7 +1701,7 @@ window.__kv = (() => {
     });
   }
 
-  /* ---------- sabit oda: kod ekranı yok, iki telefon kendiliğinden bağlanır ---------- */
+  /* ---------- eşleşme: 6 haneli kod, bir kez ---------- */
   const rnd = () => Math.random().toString(36).slice(2, 10);
   function fslId() { let i = window.__fslid || null; try { i = i || localStorage.getItem('fisilti-id'); } catch (e) {} if (!i) { i = 'g_' + rnd(); try { localStorage.setItem('fisilti-id', i); } catch (e) {} } window.__fslid = i; return i; }
   function Link(id, onChan, onTaken) {
@@ -1727,6 +1734,61 @@ window.__kv = (() => {
       async dial(dst) { await rdy; const pc = mk(dst), dc = pc.createDataChannel('f'); await pc.setLocalDescription(await pc.createOffer()); sig({ type: 'OFFER', dst, payload: { s: pc.localDescription } }); return dc; },
       close() { dead = true; clearInterval(hb); try { ws.close(); } catch (e) {} Object.values(pcs).forEach((p) => { try { p.close(); } catch (e) {} }); }
     };
+  }
+
+  function linkSheet() {
+    const pair = JSON.parse(localStorage.getItem('fisilti-pair') || 'null'); if (!pair) return;
+    const sh = document.createElement('div'); sh.className = 'sheet';
+    sh.innerHTML = '<div class="sheet-card"><h2>Kod :</h2><div id="lc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><p id="ls">Siteyi aç, bu kodu yaz ve Bağlan de. Site senin hesabınla açılır. Bu ekran açık kalsın, kodu kimseyle paylaşma.</p><button class="sheet-btn" type="button">Kapat</button></div>';
+    document.body.append(sh);
+    let host = null;
+    const open = () => {
+      const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)); sh.querySelector('#lc').textContent = code;
+      host = Link('fsl' + code, (ch) => { ch.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t !== 'hello') return;
+        const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k !== 'fisilti-local-db' && v.length < 4000) ls[k] = v; }
+        ch.send(JSON.stringify({ t: 'link', me: fslId(), pair, ls })); sh.querySelector('#ls').textContent = 'Bağlandı ✓';
+      }; }, () => { host.close(); open(); });
+    };
+    open();
+    sh.querySelector('button').onclick = () => { host.close(); sh.remove(); };
+  }
+  function gate() {
+    return new Promise((done) => {
+      if (localStorage.getItem('fisilti-pair')) return done();
+      const app = document.querySelector('.app'); app.hidden = true;
+      const sh = document.createElement('div'); sh.className = 'sheet';
+      sh.innerHTML = '<div class="sheet-card"><h2>A&lt;3A</h2><div id="gc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><input class="sheet-in" id="gi" inputmode="numeric" maxlength="6" placeholder="······" style="letter-spacing:.3em"><button class="sheet-btn" id="gb" disabled>Bağlan</button><p id="gs" role="status">bebisimmmmmmmmm koduuu soylee banaaa</p></div>';
+      document.body.append(sh);
+      const gc = sh.querySelector('#gc'), gi = sh.querySelector('#gi'), gb = sh.querySelector('#gb'), gs = sh.querySelector('#gs'), me = fslId();
+      const say = (t) => { gs.textContent = t; };
+      let host = null, busy = null, finished = false;
+      const save = (pid, peer, r) => localStorage.setItem('fisilti-pair', JSON.stringify({ pid, peer, r }));
+      const finish = () => { if (finished) return; finished = true; setTimeout(() => { host && host.close(); busy && busy.close(); sh.remove(); app.hidden = false; done(); }, 700); };
+      const mkHost = () => {
+        const code = String(Math.floor(100000 + Math.random() * 900000)); gc.textContent = code;
+        host = Link('fsl' + code, (ch) => { ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'hello' && !finished && (!busy || me < m.id)) { const pid = rnd() + rnd(); save(pid, m.id, 'a'); ch.send(JSON.stringify({ t: 'pair', pid, id: me })); finish(); } }; }, () => { host.close(); mkHost(); });
+      };
+      mkHost();
+      gi.addEventListener('input', () => { gi.value = gi.value.replace(/\D/g, ''); gi.style.borderColor = ''; gb.disabled = gi.value.length !== 6; });
+      gb.addEventListener('click', async () => {
+        gb.disabled = true; const code = gi.value;
+        busy = Link('fslc' + rnd(), () => {});
+        let answered = false, online = false, t = null;
+        const bad = (why) => { if (finished) return; clearTimeout(t); gi.style.borderColor = '#c0262b'; gb.disabled = false; busy && busy.close(); busy = null;
+          say(why || (!online ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : !answered ? 'Karşıdan cevap yok. Kod doğru mu, onun uygulaması açık mı?' : 'Telefonlar birbirine doğrudan bağlanamadı. İkiniz de Wi-Fi deneyin ya da biraz sonra tekrar deneyin.')); };
+        if (code === gc.textContent) { bad('Bu senin kodun. Karşındakinin kodunu yaz.'); return; }
+        say('Bağlanılıyor…'); t = setTimeout(() => bad(), 20000);
+        busy.on((type) => { if (type === 'ANSWER') answered = true; else if (type === 'EXPIRE') bad('Bu kod bulunamadı. Onun ekranındaki güncel kodu yaz.'); });
+        busy.ready.then(() => { online = true; });
+        try {
+          const ch = await busy.dial('fsl' + code);
+          ch.onopen = () => ch.send(JSON.stringify({ t: 'hello', id: me }));
+          ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'pair') { clearTimeout(t); save(m.pid, m.id, 'b'); finish(); }
+            else if (m.t === 'link') { clearTimeout(t); finished = true; Object.entries(m.ls || {}).forEach(([k, v]) => localStorage.setItem(k, v)); localStorage.setItem('fisilti-id', m.me); localStorage.setItem('fisilti-pair', JSON.stringify(Object.assign({}, m.pair, { w: 1 }))); location.reload(); } };
+        } catch (e) { bad(); }
+      });
+    });
   }
 
   function setEmpty(state) {
@@ -1850,83 +1912,91 @@ window.__kv = (() => {
       }
     };
     /* ---------- iki kişi arası doğrudan bağlantı ---------- */
+    /* her kişinin iki cihazı olabilir (telefon + site): herkes herkese doğrudan bağlanır */
     const room = (() => {
       const sent = {}; Object.keys(store).forEach((p) => { sent[p] = JSON.stringify(store[p]); });
-      let chan = null, peerId = null, pp = {}, ppAt = 0, mine = {}, cur = null; const pend = {}, waits = {}, ringCbs = [], peerCbs = [];
+      const chans = new Set(); let peerId = null, mine = {}; const pend = {}, waits = {}, ringCbs = [], peerCbs = [];
       const firePeers = () => peerCbs.forEach((f) => { try { f(); } catch (e) {} });
-      const up = () => chan && chan.readyState === 'open';
-      let Q = Promise.resolve(), QA = Promise.resolve();
-      const waitBuf = async (c, lim) => { while (c.readyState === 'open' && c.bufferedAmount > lim) await new Promise((r) => setTimeout(r, 30)); };
-      const tx = (o) => {
-        if (!up()) return false;
-        const c = chan, s = JSON.stringify(o);
-        Q = Q.then(async () => {
-          if (chan !== c || !up()) return;
-          if (s.length < 50000) { await waitBuf(c, 1000000); if (up()) c.send(s); return; }
+      const isUp = (c) => c.dc.readyState === 'open';
+      const live = () => [...chans].filter(isUp);
+      const waitBuf = async (d, lim) => { while (d.readyState === 'open' && d.bufferedAmount > lim) await new Promise((r) => setTimeout(r, 30)); };
+      const tx = (o, only) => {
+        const to = only ? [only].filter(isUp) : live();
+        if (!to.length) return false;
+        const s = JSON.stringify(o);
+        to.forEach((c) => { c.Q = c.Q.then(async () => {
+          if (!isUp(c)) return;
+          if (s.length < 50000) { await waitBuf(c.dc, 1000000); if (isUp(c)) c.dc.send(s); return; }
           const id = rnd(), n = Math.ceil(s.length / 40000);
-          for (let i = 0; i < n; i++) { await waitBuf(c, 1000000); if (chan !== c || !up()) return; c.send(JSON.stringify({ t: 'p', id, i, n, d: s.slice(i * 40000, (i + 1) * 40000) })); }
-        }).catch(() => {});
+          for (let i = 0; i < n; i++) { await waitBuf(c.dc, 1000000); if (!isUp(c)) return; c.dc.send(JSON.stringify({ t: 'p', id, i, n, d: s.slice(i * 40000, (i + 1) * 40000) })); }
+        }).catch(() => {}); });
         return true;
       };
       flush = () => {
-        if (!up()) return;
+        if (!live().length) return;
         for (const p in store) { const j = JSON.stringify(store[p]); if (sent[p] !== j && tx({ t: 'w', p, d: store[p] })) sent[p] = j; }
         for (const p in sent) if (!(p in store) && tx({ t: 'w', p, d: null })) delete sent[p];
       };
       const save = () => { try { window.__kv.set(JSON.stringify(store)); } catch (e) {} };
       const put = async (id, blob, type) => { const d = await idb(); await new Promise((res) => { const tr = d.transaction('f', 'readwrite'); tr.objectStore('f').put({ blob, type }, id); tr.oncomplete = res; tr.onerror = tr.onabort = res; }); };
-      pushAsset = (id, file, type) => {
-        if (!up()) return;
-        const c = chan;
-        QA = QA.then(async () => {
-          if (chan !== c || !up()) return;
-          c.send(JSON.stringify({ t: 'ah', id, type, size: file.size }));
+      pushAsset = (id, file, type, only) => {
+        (only ? [only] : live()).forEach((c) => { c.QA = c.QA.then(async () => {
+          if (!isUp(c)) return;
+          c.dc.send(JSON.stringify({ t: 'ah', id, type, size: file.size }));
           for (let o = 0; o < file.size; o += 60000) {
-            await waitBuf(c, 262144);
-            if (chan !== c || !up()) return;
-            c.send(await file.slice(o, o + 60000).arrayBuffer());
+            await waitBuf(c.dc, 262144);
+            if (!isUp(c)) return;
+            c.dc.send(await file.slice(o, o + 60000).arrayBuffer());
           }
-        }).catch(() => {});
+        }).catch(() => {}); });
       };
-      pull = (id) => { if (!up()) return null; if (!(cur && cur.id === id)) tx({ t: 'aq', id }); return new Promise((res) => { waits[id] = res; setTimeout(() => { if (waits[id]) { delete waits[id]; res(null); } }, 900000); }); };
-      const rxb = (buf) => {
-        if (!cur) return; cur.parts.push(buf); cur.got += buf.byteLength;
-        if (cur.got >= cur.size) { const c = cur; cur = null; const b = new Blob(c.parts, { type: c.type }); put(c.id, b, c.type).then(() => { if (waits[c.id]) { waits[c.id](b); delete waits[c.id]; } notify(); }); }
+      pull = (id) => { if (!live().length) return null; if (!live().some((c) => c.cur && c.cur.id === id)) tx({ t: 'aq', id }); return new Promise((res) => { const prev = waits[id]; waits[id] = (b) => { if (prev) prev(b); res(b); }; setTimeout(() => { if (waits[id]) { delete waits[id]; res(null); } }, 900000); }); };
+      const rxb = (c, buf) => {
+        const cur = c.cur; if (!cur) return; cur.parts.push(buf); cur.got += buf.byteLength;
+        if (cur.got >= cur.size) { c.cur = null; const b = new Blob(cur.parts, { type: cur.type }); put(cur.id, b, cur.type).then(() => { if (waits[cur.id]) { waits[cur.id](b); delete waits[cur.id]; } notify(); }); }
       };
-      const rx = async (raw) => {
+      const rx = async (c, raw) => {
         let m; try { m = JSON.parse(raw); } catch (e) { return; }
         if (m.t === 'p') { const b = pend[m.id] = pend[m.id] || []; b[m.i] = m.d; if (b.filter((x) => x != null).length < m.n) return; delete pend[m.id]; try { m = JSON.parse(b.join('')); } catch (e) { return; } }
         if (m.t === 'w') { if (m.d === null) { delete store[m.p]; delete sent[m.p]; } else { store[m.p] = m.d; sent[m.p] = JSON.stringify(m.d); } save(); notify(); }
         else if (m.t === 'sync') { for (const p in m.s) { const newer = store[p] && (+m.s[p].edited || 0) > (+store[p].edited || 0); store[p] = p in store ? (p.indexOf('receipts/') === 0 ? { dlv: Math.max(+m.s[p].dlv || 0, +store[p].dlv || 0), read: Math.max(+m.s[p].read || 0, +store[p].read || 0) } : merge(m.s[p], store[p])) : m.s[p]; if (newer) { store[p].text = m.s[p].text; store[p].edited = m.s[p].edited; } if (JSON.stringify(store[p]) === JSON.stringify(m.s[p])) sent[p] = JSON.stringify(store[p]); } save(); notify(); flush(); }
-        else if (m.t === 'pr') { pp = m.p || {}; if (m.id) peerId = m.id; ppAt = Date.now(); firePeers(); }
-        else if (m.t === 'ring') ringCbs.forEach((f) => f({ isMe: false, kind: 'viewer', by: peerId }));
-        else if (m.t === 'aq') { const b = await assets.get(m.id); if (b) pushAsset(m.id, b, b.type); }
-        else if (m.t === 'ah') cur = { id: m.id, type: m.type, size: m.size, parts: [], got: 0 };
+        else if (m.t === 'pr') { c.pp = m.p || {}; c.id = m.id; c.ppAt = Date.now(); if (m.id && m.id !== tabId) peerId = m.id; firePeers(); }
+        else if (m.t === 'ring') { if (c.id !== tabId) ringCbs.forEach((f) => f({ isMe: false, kind: 'viewer', by: peerId })); }
+        else if (m.t === 'aq') { const b = await assets.get(m.id); if (b) pushAsset(m.id, b, b.type, c); }
+        else if (m.t === 'ah') c.cur = { id: m.id, type: m.type, size: m.size, parts: [], got: 0 };
       };
       const wire = (dc) => {
-        const go = () => { if (chan && chan !== dc) { try { chan.close(); } catch (e) {} } chan = dc; tx({ t: 'sync', s: store }); Object.keys(store).forEach((p) => { sent[p] = JSON.stringify(store[p]); }); tx({ t: 'pr', p: mine, id: tabId }); };
-        dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => (typeof e.data === 'string' ? rx(e.data) : rxb(e.data));
-        dc.onclose = () => { if (chan === dc) { chan = null; firePeers(); } };
+        const c = { dc, Q: Promise.resolve(), QA: Promise.resolve(), cur: null, pp: {}, ppAt: 0, id: null };
+        const go = () => { chans.add(c); tx({ t: 'sync', s: store }, c); Object.keys(store).forEach((p) => { sent[p] = JSON.stringify(store[p]); }); tx({ t: 'pr', p: mine, id: tabId }, c); };
+        dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => (typeof e.data === 'string' ? rx(c, e.data) : rxb(c, e.data));
+        dc.onclose = () => { chans.delete(c); firePeers(); };
         if (dc.readyState === 'open') go(); else dc.onopen = go;
       };
-      try { localStorage.removeItem('fisilti-pair'); } catch (e) {}
-      {
-        const PID = '1dcbd91dfaa0fc6c';
-        let role = 'a', L = null;
-        const idOf = (r) => 'fp' + PID + r;
-        const start = () => { L = Link(idOf(role), wire, () => { try { L.close(); } catch (e) {} const next = role === 'a' ? 'b' : 'a'; role = next; setTimeout(start, next === 'b' ? 800 : 8000); }); };
+      const pair = JSON.parse(localStorage.getItem('fisilti-pair') || 'null');
+      if (pair) {
+        peerId = pair.peer;
+        const SLOTS = ['a', 'aw', 'b', 'bw'], slot = pair.r + (pair.w ? 'w' : '');
+        let L = null;
+        const start = () => { L = Link('fp' + pair.pid + slot, wire, () => { try { L.close(); } catch (e) {} setTimeout(start, 10000); }); };
         start();
-        let dc0 = null, dAt = 0;
-        setInterval(() => {
-          if (role !== 'b' || up() || !L) return;
-          if (dc0 && dc0.readyState === 'connecting' && Date.now() - dAt < 25000) return;
-          dAt = Date.now(); L.dial(idOf('a')).then((d) => { dc0 = d; wire(d); }).catch(() => {});
-        }, 3000);
-        setInterval(() => { if (up()) tx({ t: 'pr', p: mine, id: tabId }); }, 3000);
+        const dialed = {};
+        const dialAll = () => SLOTS.slice(0, SLOTS.indexOf(slot)).forEach((t) => {
+          const d = dialed[t] || (dialed[t] = { dc: null, at: 0 });
+          if (d.dc && d.dc.readyState === 'open') return;
+          if (Date.now() - d.at < (d.dc && d.dc.readyState === 'connecting' ? 25000 : 8000)) return;
+          d.at = Date.now(); L.dial('fp' + pair.pid + t).then((dc) => { d.dc = dc; wire(dc); }).catch(() => {});
+        });
+        setInterval(dialAll, 3000);
+        setInterval(() => tx({ t: 'pr', p: mine, id: tabId }), 3000);
       }
       return {
         async presence(p) { mine = Object.assign({}, mine, p); tx({ t: 'pr', p: mine, id: tabId }); },
-        peers() { const now = Date.now(), o = [{ isMe: true, kind: 'viewer', by: tabId, presence: mine, updatedAt: now }]; if (up() && now - ppAt < 8000) o.push({ isMe: false, kind: 'viewer', by: peerId, presence: pp, updatedAt: ppAt }); return o; },
+        peers() {
+          const now = Date.now(), o = [{ isMe: true, kind: 'viewer', by: tabId, presence: mine, updatedAt: now }];
+          const c = live().filter((x) => x.id !== tabId && now - x.ppAt < 8000).sort((x, y) => y.ppAt - x.ppAt)[0];
+          if (c) o.push({ isMe: false, kind: 'viewer', by: c.id || peerId, presence: c.pp, updatedAt: c.ppAt });
+          return o;
+        },
         onPeers(cb) { peerCbs.push(cb); },
         async emit(name) { if (name === 'ring') { tx({ t: 'ring' }); } },
         on(name, cb) { if (name === 'ring') ringCbs.push(cb); }
@@ -1938,6 +2008,7 @@ window.__kv = (() => {
   db = dbNs; user = userNs; room = roomNs; assets = assetsNs; downloads = dlNs;
   if (!db) {
     await window.__kv.ready;
+    await gate();
     const L = makeLocal();
     db = L.db; user = L.user; room = L.room; downloads = L.downloads; assets = L.assets; LOCAL = true;
   }
@@ -2405,6 +2476,7 @@ window.__kv = (() => {
   /* bildirimler: Android'de Instagram tarzı mesaj bildirimi, tarayıcıda sistem bildirimi */
   let notifTs = null;
   function pushNote(d) {
+    if (document.documentElement.classList.contains('sinema')) return;
     const who = whoName(d.data.uid), txt = previewOf(d.data), pr = mergeProf(d.data.uid, null) || {};
     if (window.AndroidScreen && window.AndroidScreen.push) { try { window.AndroidScreen.push(who, txt, pr.avatarUrl || ''); } catch (e) {} }
     else if (window.Notification && Notification.permission === 'granted') {
@@ -2755,6 +2827,108 @@ window.__kv = (() => {
     input.addEventListener('focus', () => { if (stick) setTimeout(toBottom, 250); });
     updateSend();
   })();
+
+  /* ---------- sinema modu ----------
+     Menüde başlatma düğmesi yok. Açmak için: adrese ?sinema=1 ekle, ya da A3ASinema(true) çağır,
+     ya da WebView2'den {type:'a3a-sinema', on:true} mesajı gönder. */
+  /* geçiş: gece iner, ortada dev gül kat kat açar, yapraklara dağılıp yeni temayı gösterir */
+  let curtain = false;
+  function roseCurtain(swap, title) {
+    if (reduce || curtain) { swap(); return; }
+    curtain = true;
+    const W = innerWidth, H = innerHeight, d = Math.min(2, devicePixelRatio || 1), cx = W / 2, cy = H * .44, R = Math.min(W * .46, H * .3, 230);
+    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:9999';
+    cv.width = W * d; cv.height = H * d; g.scale(d, d); document.body.append(cv);
+    const rnd = (a, b) => a + Math.random() * (b - a), lim = (v) => Math.max(0, Math.min(1, v));
+    const out = (t) => 1 - Math.pow(1 - t, 3), back = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
+    /* kadife yapraklar bir kez çizilir, sonra kopyalanır */
+    const petal = (base, mid, tip) => {
+      const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = 220; c.height = 220;
+      q.translate(110, 205);
+      q.beginPath(); q.moveTo(0, 0); q.bezierCurveTo(-70, -20, -125, -120, -78, -168); q.bezierCurveTo(-52, -197, -22, -192, 0, -190); q.bezierCurveTo(22, -192, 52, -197, 78, -168); q.bezierCurveTo(125, -120, 70, -20, 0, 0);
+      const f = q.createRadialGradient(0, -10, 10, 0, -80, 150); f.addColorStop(0, base); f.addColorStop(.6, mid); f.addColorStop(1, tip);
+      q.shadowColor = 'rgba(30,0,12,.55)'; q.shadowBlur = 14; q.shadowOffsetY = 4; q.fillStyle = f; q.fill(); q.shadowColor = 'transparent';
+      q.lineWidth = 2.5; q.strokeStyle = 'rgba(255,190,215,.5)'; q.stroke();
+      return c;
+    };
+    const P = [petal('#3d0017', '#9c0b3c', '#e8336d'), petal('#4a001c', '#b30f47', '#ff5c93'), petal('#5c0524', '#d0245c', '#ff8fb8')];
+    const put = (q, im, x, y, len, rot, flip) => { q.save(); q.translate(x, y); q.rotate(rot); if (flip !== undefined) q.scale(flip, 1); q.drawImage(im, -len * .6, -len * 1.11, len * 1.2, len * 1.2); q.restore(); };
+    const LAYERS = [[9, 1, 0], [8, .84, 1], [7, .69, 0], [6, .55, 1], [5, .42, 0], [4, .31, 1], [3, .21, 2]];
+    const rose = (q, x, y, r, t) => LAYERS.forEach(([n, k, c], i) => {
+      const u = lim((t - i * .09) / .65); if (!u) return;
+      const s = back(u), spin = i * .55 + (1 - out(u)) * 2.2 + t * .12;
+      for (let j = 0; j < n; j++) { const a = spin + j * 6.283 / n; put(q, P[c], x + Math.sin(a) * r * k * .06, y - Math.cos(a) * r * k * .06, r * k * s, a); }
+    });
+    const mini = document.createElement('canvas'); mini.width = mini.height = 200; rose(mini.getContext('2d'), 100, 100, 82, 3);
+    const wreath = Array.from({ length: 12 }, (_, i) => ({ a: i * .5236, s: rnd(.34, .5) }));
+    const storm = Array.from({ length: 110 }, () => ({ a: rnd(0, 6.283), v: rnd(.35, 1.25), s: rnd(16, 52), r: rnd(0, 6.283), w: rnd(-4, 4), k: Math.floor(rnd(0, 3)), z: rnd(0, 6.283) }));
+    const stars = Array.from({ length: 46 }, () => ({ x: rnd(0, W), y: rnd(0, H), s: rnd(1, 3.4), p: rnd(0, 6.283) }));
+    let t0 = 0, swapped = false;
+    const frame = (now) => {
+      t0 = t0 || now; const t = (now - t0) / 1000, E = lim((t - 2.35) / 1.05), e = out(E);
+      if (!swapped && t >= 1.5) { swapped = true; swap(); }
+      g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; g.globalAlpha = lim(t / .55);
+      const sky = g.createRadialGradient(cx, cy, 10, cx, cy, Math.max(W, H)); sky.addColorStop(0, '#5a0f38'); sky.addColorStop(.35, '#25061c'); sky.addColorStop(1, '#07010a');
+      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+      g.save(); g.translate(cx, cy); g.rotate(t * .25); g.fillStyle = 'rgba(255,140,190,.07)';
+      for (let i = 0; i < 12; i++) { g.rotate(.5236); g.beginPath(); g.moveTo(0, 0); g.lineTo(-60, -Math.max(W, H)); g.lineTo(60, -Math.max(W, H)); g.fill(); }
+      g.restore();
+      stars.forEach((q) => { g.fillStyle = 'rgba(255,214,235,' + (.25 + .6 * Math.abs(Math.sin(t * 3 + q.p))) + ')'; g.beginPath(); g.arc(q.x, q.y - t * 8, q.s, 0, 6.3); g.fill(); });
+      /* ortadan büyüyen delik: yeni tema görünür */
+      if (E) { g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; const hole = Math.max(1, e * Math.hypot(W, H)), h = g.createRadialGradient(cx, cy, hole * .55, cx, cy, hole); h.addColorStop(0, '#000'); h.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = h; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; }
+      g.globalAlpha = 1 - lim(E * 2.2);
+      if (g.globalAlpha) {
+        wreath.forEach((q, i) => { const u = lim((t - .7 - i * .05) / .5); if (!u) return; const a = q.a + t * .3, rr = R * 1.22, s = R * q.s * back(u); g.drawImage(mini, cx + Math.cos(a) * rr - s / 2, cy + Math.sin(a) * rr - s / 2, s, s); });
+        rose(g, cx, cy, R * (1 + .04 * Math.sin(t * 3) + e * .8), t - .2);
+      }
+      const tu = lim((t - 1.25) / .5);
+      if (tu) {
+        g.globalAlpha = tu * (1 - lim(E * 2)); g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = '800 ' + Math.min(34, W * .09) + 'px "Bricolage Grotesque", sans-serif';
+        const ty = Math.min(H - 60, cy + R * 1.62) + (1 - out(tu)) * 24, gold = g.createLinearGradient(cx - 110, 0, cx + 110, 0);
+        gold.addColorStop(0, '#ff9ec4'); gold.addColorStop(.5, '#ffeec2'); gold.addColorStop(1, '#ff9ec4');
+        g.shadowColor = '#ff4f93'; g.shadowBlur = 22; g.fillStyle = gold; g.fillText(title, cx, ty); g.shadowBlur = 0;
+      }
+      /* gül dağılır: yapraklar ekrana doğru uçar */
+      const b = t - 2.3;
+      if (b > 0) storm.forEach((q) => {
+        const dist = out(lim(b / 1.3)) * q.v * Math.max(W, H) * .75;
+        g.globalAlpha = 1 - lim((b - .65) / .65);
+        put(g, P[q.k], cx + Math.cos(q.a) * dist, cy + Math.sin(q.a) * dist + b * b * 90, q.s * (.6 + b * q.v), q.r + q.w * b, Math.cos(q.z + b * 7));
+      });
+      g.globalAlpha = 1;
+      if (t < 3.6) requestAnimationFrame(frame); else { cv.remove(); curtain = false; }
+    };
+    requestAnimationFrame(frame);
+  }
+  window.A3ASinema = (on) => {
+    const want = on !== false, root = document.documentElement;
+    if (root.classList.contains('sinema') === want) return;
+    roseCurtain(() => { root.classList.toggle('sinema', want); const m = document.getElementById('mpAudio'); if (want && m) m.pause(); }, want ? 'Sinema Modu' : 'Sohbete Dönüyoruz');
+  };
+  if (/[?&]sinema=1/.test(location.search)) addEventListener('load', () => setTimeout(() => window.A3ASinema(true), 300));
+  /* son 10 saniye: videoyu WebView2 uygulaması kaydeder, sayfa sadece ister ve gönderir */
+  let clipAsked = 0;
+  window.A3ASon10 = async (b64, mime) => {
+    if (!clipAsked || Date.now() - clipAsked > 60000) return;
+    clipAsked = 0;
+    try {
+      const type = /^video\/(mp4|webm)$/.test(mime) ? mime : 'video/mp4', bin = atob(b64), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      await sendFile(new File([u], 'son-10-saniye.' + type.slice(6), { type }));
+    } catch (e) { fail('Video gönderilemedi.'); }
+  };
+  const host = window.chrome && window.chrome.webview;
+  if (host) host.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'a3a-sinema') window.A3ASinema(!!m.on);
+    else if (m.type === 'a3a-son10-video') window.A3ASon10(m.data, m.mime);
+  });
+  const son10 = mk('button', 'ico'); son10.id = 'son10'; son10.type = 'button'; son10.title = 'Son 10 saniyeyi gönder'; son10.setAttribute('aria-label', son10.title); son10.textContent = '10s';
+  son10.addEventListener('pointerdown', (e) => e.preventDefault());
+  son10.addEventListener('click', () => { if (!host) { soon(); return; } clipAsked = Date.now(); host.postMessage({ type: 'a3a-son10', seconds: 10 }); });
+  sendBtn.parentNode.before(son10);
 
   /* ---------- gönderme ---------- */
   function fly() {
@@ -3220,7 +3394,8 @@ window.__kv = (() => {
       ['\u{1F464}  Profilim', editName],
       ['\u{1F4C1}  Gönderilen dosyalar', openFiles],
       ['\u{1F3A8}  Tema', openTheme],
-      ['\u{1F497}  Tepki emojileri', openReacts]
+      ['\u{1F497}  Tepki emojileri', openReacts],
+      ['\u{1F511}  Kod', linkSheet]
     ].forEach(([label, fn]) => {
       const b = mk('button', '', label); b.type = 'button';
       b.addEventListener('click', () => { closeMore(); fn(); });
@@ -4923,7 +5098,8 @@ img.dg-full{width:100%;height:auto;display:block}
 .ra-sh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;background:rgba(251,191,218,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .ra-sh h2{flex:1;margin:0;font:700 20px var(--display,system-ui);color:#d0307f;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ra-ib{width:42px;height:42px;flex:none;border-radius:50%;border:1.5px solid rgba(255,255,255,.8);background:rgba(255,235,245,.8);color:#d0307f;display:grid;place-items:center;cursor:pointer}
-.ra-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:6px 10px 40px}
+.ra-g{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));grid-auto-rows:max-content;gap:6px;padding:6px 10px 40px;touch-action:pan-y}
+.zs{gap:4px!important}.zs .it{border-radius:8px!important}.zs .it:not(.add) .bd{display:none!important}.zs .it .ck{width:18px!important;height:18px!important;right:4px!important;top:4px!important;font-size:11px!important}
 .ra-g .it{position:relative;aspect-ratio:1;border-radius:16px;overflow:hidden;background:rgba(255,255,255,.4);cursor:pointer}
 .ra-g .it img{width:100%;height:100%;object-fit:cover;display:block}
 .ra-g .it{transition:transform .25s cubic-bezier(.2,1.3,.3,1),box-shadow .25s;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -4961,7 +5137,7 @@ img.dg-full{width:100%;height:auto;display:block}
 .rp .tb{display:flex;gap:8px;padding:8px 12px;overflow-x:auto;scrollbar-width:none}
 .rp .tb button{flex:none;display:inline-flex;align-items:center;gap:7px;border:0;border-radius:999px;padding:11px 16px;background:transparent;color:#7a3a6a;font:600 17px var(--body,system-ui);cursor:pointer}
 .rp .tb button.on{background:#FF9BCB;color:#d0307f}
-.rp .gr{overflow:auto;padding:4px 12px 12px;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
+.rp .gr{overflow:auto;padding:4px 12px 12px;display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));grid-auto-rows:max-content;gap:10px;align-content:start;touch-action:pan-y}
 .rp .gr .it{position:relative;aspect-ratio:1.28;border-radius:20px;overflow:hidden;background:rgba(255,255,255,.45);cursor:pointer}
 .rp .gr .it img{width:100%;height:100%;object-fit:cover;display:block}
 .rp .gr .it .bd{position:absolute;left:10px;bottom:8px;display:flex;gap:6px;align-items:center;color:#fff;font:600 18px var(--body,system-ui);text-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -5375,6 +5551,7 @@ function openAlbum(a,from){
    hold(it,p);it.onclick=()=>{if(held){held=false;return;}if(sel){unpick();return;}view(L,i,()=>draw(),it,a);};g.append(it);});
   if(fx===true&&g.animate)pop();
  }
+ zoomGrid(g,sheet,3);
  draw(true);
 }
 function view(L,i0,after,from,owner){
@@ -5465,6 +5642,34 @@ function startAmb(){
  })(last);
 }
 
+/* iki parmakla ızgara yakınlaştırma */
+function zoomGrid(el,sc,def){
+ const key='cols'+def;let n=def,base=0,last=0;
+ try{n=+localStorage.getItem(key)||def;}catch(e){}
+ const set=(v)=>{n=Math.max(2,Math.min(6,v));el.style.setProperty('--cols',n);el.classList.toggle('zs',n>=4);try{localStorage.setItem(key,n);}catch(e){}};
+ const dist=(t)=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+ function step(d,cx,cy){
+  const next=Math.max(2,Math.min(6,n+d));if(next===n)return;
+  const its=[...el.children];
+  its.forEach(i=>{i.getAnimations&&i.getAnimations().forEach(a=>a.cancel());i.style.animation='none';});
+  const old=its.map(i=>i.getBoundingClientRect());
+  let k=old.findIndex(r=>cx>=r.left&&cx<=r.right&&cy>=r.top&&cy<=r.bottom);
+  if(k<0)k=old.findIndex(r=>r.bottom>cy);
+  set(next);
+  if(k>=0)sc.scrollTop+=its[k].getBoundingClientRect().top-old[k].top;
+  const now=its.map(i=>i.getBoundingClientRect());
+  its.forEach((i,x)=>{const a=old[x],b=now[x];if(!i.animate||!b.width||((b.bottom<0||b.top>innerHeight)&&(a.bottom<0||a.top>innerHeight)))return;
+   i.animate([{transformOrigin:'0 0',transform:`translate(${a.left-b.left}px,${a.top-b.top}px) scale(${a.width/b.width},${a.height/b.height})`},{transformOrigin:'0 0',transform:'none'}],{duration:300,easing:'cubic-bezier(.2,.8,.2,1)'});});
+  if(navigator.vibrate)try{navigator.vibrate(8);}catch(e){}
+ }
+ el.addEventListener('touchstart',(e)=>{if(e.touches.length!==2)return;base=dist(e.touches);last=Date.now();[...el.children].forEach(i=>i.dispatchEvent(new Event('pointercancel')));},{passive:true});
+ el.addEventListener('touchmove',(e)=>{if(e.touches.length!==2||!base)return;if(e.cancelable)e.preventDefault();last=Date.now();
+  const d=dist(e.touches),r=d/base,t=e.touches;if(r>1.22||r<.82){step(r>1?-1:1,(t[0].clientX+t[1].clientX)/2,(t[0].clientY+t[1].clientY)/2);base=d;}},{passive:false});
+ const end=(e)=>{if(e.touches.length<2&&base){base=0;last=Date.now();}};
+ el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);
+ el.addEventListener('click',(e)=>{if(Date.now()-last<350){e.stopPropagation();e.preventDefault();}},true);
+ set(n);
+}
 /* ---------- galeri seçici (alttan açılan) ---------- */
 let picker=null;
 async function openPicker(){
@@ -5518,14 +5723,15 @@ async function openPicker(){
   try{const dt=new DataTransfer();fs.forEach(x=>dt.items.add(x));pi.files=dt.files;pi.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}
   close();
  };
+ zoomGrid(gr,gr,2);
  sh.append(mk('div','hd'),tt,tb,gr,ft);document.body.append(bd,sh);draw();
 }
-window.__rosePick=openPicker;window.__roseAlbum=()=>openRose();
+window.__roses=()=>({R:ROSES,P:PET});window.__rosePick=openPicker;window.__roseAlbum=()=>openRose();
 
 /* ---------- galeri düğmesi ve üç nokta menüsü ---------- */
 const clip=document.getElementById('clipBtn');
 if(clip)clip.addEventListener('click',(e)=>{e.stopImmediatePropagation();e.preventDefault();openPicker();},true);
-const MI={'Tel Bilgi':'phone','Mesajlarda ara':'search','Profilim':'user','Gönderilen dosyalar':'pal','Tema':'brush','Tepki emojileri':'heart','Arka plan fotoğrafı':'img'};
+const MI={'Tel Bilgi':'phone','Mesajlarda ara':'search','Profilim':'user','Gönderilen dosyalar':'pal','Tema':'brush','Tepki emojileri':'heart','Kod':'phone','Arka plan fotoğrafı':'img'};
 const more=document.getElementById('moreBtn');
 if(more)more.addEventListener('click',()=>{
  setTimeout(()=>{
@@ -5542,7 +5748,7 @@ function inChat(t){const f=document.getElementById('feed');if(!f||!t||!f.contain
 function blocked(t){return !inChat(t)||!t.closest||t.closest('input,textarea,[contenteditable],video,audio,.ra,.ra-sub,.ra-v,.ra-ask,.rp,.menu-pop,.callui,#stickers');}
 /* albüm alanı: ekranın ortasındaki şerit, sağdan sola */
 let lastFx=null;
-const Z0=.3,Z1=.72;
+const Z0=.1,Z1=.9;
 document.addEventListener('touchstart',(e)=>{
  drag=null;
  if(busy&&lastFx&&lastFx.phase==='cancel')endFx(lastFx);
@@ -5657,11 +5863,11 @@ document.addEventListener('touchmove',(e)=>{
   if(dx>14&&ax>ay){drag=null;return;}
   if(ay>28&&ay>ax*1.2){drag=null;return;}
   if(dx<-6&&ax>ay&&e.cancelable)e.preventDefault();
-  if(!(dx<-18&&ax>ay))return;
+  if(!(dx<-12&&ax>ay))return;
   drag.on=true;drag.f=lastFx=startFx();drag.f.dir=-1;
  }
  if(e.cancelable)e.preventDefault();
- drag.p=clamp(-dx/(innerWidth*.3),0,1);drag.f.p=drag.p;
+ drag.p=clamp(-dx/(innerWidth*.22),0,1);drag.f.p=drag.p;
 },{passive:false,capture:true});
 function fin(e){
  if(!drag)return;const d=drag;drag=null;if(!d.on)return;const fx=d.f;busy=true;
