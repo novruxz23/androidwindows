@@ -1730,6 +1730,7 @@ window.__kv = (() => {
     open();
     return {
       ready: rdy,
+      kick() { try { ws.close(); } catch (e) {} },
       on(f) { ev = f; },
       async dial(dst) { await rdy; const pc = mk(dst), dc = pc.createDataChannel('f'); await pc.setLocalDescription(await pc.createOffer()); sig({ type: 'OFFER', dst, payload: { s: pc.localDescription } }); return dc; },
       close() { dead = true; clearInterval(hb); try { ws.close(); } catch (e) {} Object.values(pcs).forEach((p) => { try { p.close(); } catch (e) {} }); }
@@ -1758,7 +1759,7 @@ window.__kv = (() => {
       if (localStorage.getItem('fisilti-pair')) return done();
       const app = document.querySelector('.app'); app.hidden = true;
       const sh = document.createElement('div'); sh.className = 'sheet';
-      sh.innerHTML = '<div class="sheet-card"><h2>A&lt;3A</h2><div id="gc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><input class="sheet-in" id="gi" inputmode="numeric" maxlength="6" placeholder="······" style="letter-spacing:.3em"><button class="sheet-btn" id="gb" disabled>Bağlan</button><p id="gs" role="status">bebisimmmmmmmmm koduuu soylee banaaa</p></div>';
+      sh.innerHTML = '<div class="sheet-card"><h2>A&lt;3A</h2><div id="gc" style="font:700 44px var(--display);letter-spacing:.16em;padding-left:.16em"></div><p id="gh">Kod hazırlanıyor…</p><input class="sheet-in" id="gi" inputmode="numeric" maxlength="6" placeholder="······" style="letter-spacing:.3em"><button class="sheet-btn" id="gb" disabled>Bağlan</button><p id="gs" role="status">bebisimmmmmmmmm koduuu soylee banaaa</p></div>';
       document.body.append(sh);
       const gc = sh.querySelector('#gc'), gi = sh.querySelector('#gi'), gb = sh.querySelector('#gb'), gs = sh.querySelector('#gs'), me = fslId();
       const say = (t) => { gs.textContent = t; };
@@ -1768,8 +1769,12 @@ window.__kv = (() => {
       const mkHost = () => {
         const code = String(Math.floor(100000 + Math.random() * 900000)); gc.textContent = code;
         host = Link('fsl' + code, (ch) => { ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'hello' && !finished && (!busy || me < m.id)) { const pid = rnd() + rnd(); save(pid, m.id, 'a'); ch.send(JSON.stringify({ t: 'pair', pid, id: me })); finish(); } }; }, () => { host.close(); mkHost(); });
+        const gh = sh.querySelector('#gh'); gh.textContent = 'Kod hazırlanıyor…';
+        host.on((type) => { if (type === 'OPEN') gh.textContent = 'Kod hazır ✓'; else if (type === 'CLOSED') gh.textContent = 'Sunucuya bağlanılıyor, kod henüz geçerli değil…'; });
       };
       mkHost();
+      const back = () => { if (finished) return document.removeEventListener('visibilitychange', back); if (!document.hidden && host) host.kick(); };
+      document.addEventListener('visibilitychange', back);
       gi.addEventListener('input', () => { gi.value = gi.value.replace(/\D/g, ''); gi.style.borderColor = ''; gb.disabled = gi.value.length !== 6; });
       gb.addEventListener('click', async () => {
         gb.disabled = true; const code = gi.value;
