@@ -1998,7 +1998,7 @@ window.__kv = (() => {
           document.body.append(w);
           w.querySelector('#geri').onclick = () => { localStorage.removeItem('fisilti-pair'); location.reload(); };
           const t = setInterval(() => {
-            w.querySelector('#tani').textContent = 'sürüm 2.7\nsunucu: ' + (net.up ? 'bağlı' : 'bağlanıyor…') + '\nsevgilin: ' + (net.ch ? 'burada' : 'henüz yok');
+            w.querySelector('#tani').textContent = 'sürüm 2.8\nsunucu: ' + (net.up ? 'bağlı' : 'bağlanıyor…') + '\nsevgilin: ' + (net.ch ? 'burada' : 'henüz yok');
             if (!live().some((c) => c.ppAt && c.id !== tabId)) return;
             clearInterval(t); pair.met = 1; localStorage.setItem('fisilti-pair', JSON.stringify(pair)); w.remove();
           }, 300);
@@ -4238,10 +4238,14 @@ window.__kv = (() => {
     const wrap = mk('div', 'ask'), box = mk('div', 'ask-box'); askEl = wrap; askAt = Date.now();
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     const yes = mk('button', 'yes', 'Ara'), no = mk('button', '', 'Vazgeç'); yes.type = no.type = 'button';
-    yes.addEventListener('click', () => { closeAsk(); startOut(video); });
+    const pre = { muted: false, camOff: false };
+    const tg = (key, on, off) => { const b = mk('button', '', on); b.type = 'button'; b.addEventListener('click', () => { pre[key] = !pre[key]; b.textContent = pre[key] ? off : on; b.style.opacity = pre[key] ? '.55' : ''; }); return b; };
+    yes.addEventListener('click', () => { closeAsk(); startOut(video, pre); });
     no.addEventListener('click', closeAsk);
     wrap.addEventListener('click', (e) => { if (e.target === wrap && Date.now() - askAt > 350) closeAsk(); });
-    box.append(mk('b', '', video ? 'Görüntülü aransın mı?' : 'Sesli aransın mı?'), yes, no);
+    box.append(mk('b', '', video ? 'Görüntülü aransın mı?' : 'Sesli aransın mı?'));
+    if (video) box.append(tg('muted', '🎤 Mikrofon açık', '🔇 Mikrofon kapalı'), tg('camOff', '📷 Kamera açık', '🚫 Kamera kapalı'));
+    box.append(yes, no);
     wrap.append(box); document.body.append(wrap);
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAsk(); });
@@ -4430,8 +4434,9 @@ window.__kv = (() => {
     if (cuAv.dataset.src !== (call.avatar || '')) { cuAv.src = call.avatar || BLANK; cuAv.dataset.src = call.avatar || ''; }
     cuStatus.textContent = statusText();
     cuAcc.hidden = !(call.role === 'in' && call.state === 'ringing' && !call.ending);
-    cuMute.hidden = !live;
-    cuCam.hidden = !(live && call.video && call.stream && !call.noCam);
+    const pre = !!call.video && !call.ending && !live;
+    cuMute.hidden = !(live || pre);
+    cuCam.hidden = !(pre || (live && call.video && call.stream && !call.noCam));
     cuFlip.hidden = !(live && call.video && call.stream && !call.noCam);
     cuScr.hidden = !(live && call.video);
     cuEnd.hidden = !!call.ending;
@@ -4488,7 +4493,7 @@ window.__kv = (() => {
     clearTimeout(ringTimer); clearTimeout(connTimer); stopRing();
     call.state = 'live'; call.t0 = Date.now(); chime(true); paintCall();
     const lc = call; if (lc.role === 'out' && db) setTimeout(() => { if (call === lc && !lc.ending) { lc.opened = true; db.collection('messages').doc().set({ uid: myId, ts: Date.now(), reactions: {}, call: { video: !!lc.video, status: 'started', dur: 0 } }).catch(() => {}); } }, 1000);
-    if (call.noMic || call.noCam) pushSig(call.id, 'state', { muted: !!call.muted, camOff: !!call.camOff }, call.peerId);
+    if (call.noMic || call.noCam || call.muted || call.camOff) pushSig(call.id, 'state', { muted: !!call.muted, camOff: !!call.camOff }, call.peerId);
     if (call.video) { try { navigator.mediaSession.setActionHandler('enterpictureinpicture', () => openPip()); } catch (e) {} }
   }
   function clearRemoteScr(c) {
@@ -4618,8 +4623,13 @@ window.__kv = (() => {
     else finish(wasLive ? 'ended' : 'missed', '');
   }
 
+  /* girmeden önce seçilen mikrofon/kamera durumunu uygula */
+  function applyPre(c) {
+    c.stream.getAudioTracks().forEach((t) => { t.enabled = !c.muted; });
+    c.stream.getVideoTracks().forEach((t) => { t.enabled = !c.camOff; });
+  }
   /* arama başlat */
-  async function startOut(video) {
+  async function startOut(video, pre) {
     if (call || starting || !canWrite) return;
     if (!window.RTCPeerConnection || (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia))) { fail('Bu görünümde arama kullanılamıyor.'); return; }
     starting = true;
@@ -4629,8 +4639,8 @@ window.__kv = (() => {
     if (call) { killStream(stream); return; }
     const id = 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const g = guessPeer();
-    call = { id, role: 'out', video: !!video, state: 'ringing', peerId: null, uid: g, stream, name: 'Aranıyor…', ice: [] };
-    noteTracks(call); attachLocal(); paintCall(); startRing(false);
+    call = { id, role: 'out', video: !!video, state: 'ringing', muted: !!(pre && pre.muted), camOff: !!(pre && pre.camOff), peerId: null, uid: g, stream, name: 'Aranıyor…', ice: [] };
+    noteTracks(call); applyPre(call); attachLocal(); paintCall(); startRing(false);
     if (g) who(g).then((p) => { if (call && call.id === id && !call.peerId) { call.name = p.name || 'Biri'; call.avatar = p.avatarUrl; paintCall(); } });
     await pushSig(id, 'invite', { video: !!video });
     ringTimer = setTimeout(() => hangup('timeout'), RING_MS);
@@ -4642,7 +4652,7 @@ window.__kv = (() => {
     const stream = await getMedia(c.video);
     if (call !== c) { killStream(stream); return; }
     if (!stream) { fail(mediaMsg(c.video)); pushSig(c.id, 'decline', null, c.peerId); closeCall(null); return; }
-    c.stream = stream; c.state = 'connecting'; noteTracks(c); attachLocal(); paintCall();
+    c.stream = stream; c.state = 'connecting'; noteTracks(c); applyPre(c); attachLocal(); paintCall();
     connTimer = setTimeout(() => { if (call === c && c.state !== 'live') hangup('failed'); }, 25000);
     await pushSig(c.id, 'accept', null, c.peerId);
   }
@@ -4711,7 +4721,7 @@ window.__kv = (() => {
   }
 
   callBtn.addEventListener('click', () => startOut(false));
-  vidBtn.addEventListener('click', () => startOut(true));
+  vidBtn.addEventListener('click', () => askCall(true));
   cuEnd.addEventListener('click', () => hangup('user'));
   cuAcc.addEventListener('click', accept);
   cuMute.addEventListener('click', () => {
@@ -4743,10 +4753,10 @@ window.__kv = (() => {
     attachLocal();
   });
   cuCam.addEventListener('click', () => {
-    if (!call || !call.stream) return;
+    if (!call) return;
     if (call.noCam) { fail('Kamera açılamadı. Telefon ayarlarından izin verip aramayı yeniden başlat.'); return; }
     call.camOff = !call.camOff;
-    call.stream.getVideoTracks().forEach((t) => { t.enabled = !call.camOff; });
+    if (call.stream) call.stream.getVideoTracks().forEach((t) => { t.enabled = !call.camOff; });
     pushSig(call.id, 'state', { muted: !!call.muted, camOff: !!call.camOff }, call.peerId);
     paintCall();
   });
