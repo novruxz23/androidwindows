@@ -133,6 +133,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void stop() { ScreenService.stopNow(); }
     @JavascriptInterface public boolean canAudio() { return Build.VERSION.SDK_INT >= 29 && has(Manifest.permission.RECORD_AUDIO); }
     @JavascriptInterface public void callState(boolean v) { inVideoCall = v; }
+    @JavascriptInterface public void setRoom(String url) { getSharedPreferences("a3a", 0).edit().putString("url", url).apply(); }
+    @JavascriptInterface public void setWho(String who) { getSharedPreferences("a3a", 0).edit().putString("who", who).apply(); }
     @JavascriptInterface public String info() { return KeepService.info(MainActivity.this); }
     @JavascriptInterface public void openMap(final double lat, final double lon, final String label) {
         runOnUiThread(new Runnable() { public void run() {
@@ -192,7 +194,12 @@ public class MainActivity extends Activity {
       oldAlarmVol = -1;
     }
   }
-  @Override protected void onDestroy() { stopRinger(); super.onDestroy(); }
+  @Override protected void onDestroy() {
+    stopRinger();
+    if (inst == this) inst = null;
+    if (web != null) web.destroy();
+    super.onDestroy();
+  }
 
   private final ArrayList<String[]> hist = new ArrayList<>();
   private Bitmap round(Bitmap s) {

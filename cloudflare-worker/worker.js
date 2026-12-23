@@ -4,7 +4,7 @@
 //   TURN_API_TOKEN  (Secret) : Cloudflare TURN API Token
 export default {
   async fetch(request, env) {
-    if (['/peerjs', '/durum', '/oda'].includes(new URL(request.url).pathname)) {
+    if (['/peerjs', '/durum', '/oda', '/yeni'].includes(new URL(request.url).pathname)) {
       return env.HUB.get(env.HUB.idFromName('main')).fetch(request);
     }
     const cors = {
@@ -47,7 +47,7 @@ export class Hub {
     return this.ctx.getWebSockets('oda:' + oda).filter((w) => w.readyState === 1 && w.deserializeAttachment().id !== id);
   }
 
-  join(request, oda, id) {
+  async join(request, oda, id) {
     if (request.headers.get('Upgrade') !== 'websocket' || !oda || !id || oda.length > 64 || id.length > 64) {
       return new Response('websocket gerekli', { status: 400 });
     }
@@ -60,6 +60,8 @@ export class Hub {
     const list = this.others(oda, id);
     for (const w of list) w.send('#peer');
     if (list.length) server.send('#peer');
+    /* karşı tarafın, sen yokken bıraktığı mesajlar */
+    for (const v of (await this.ctx.storage.list({ prefix: oda + '|' })).values()) if (v.from !== id) server.send(v.text);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -71,6 +73,10 @@ export class Hub {
       return new Response('bagli telefon: ' + n, { headers: { 'Cache-Control': 'no-store' } });
     }
     const id = url.searchParams.get('id');
+    if (url.pathname === '/yeni') {
+      const v = await this.ctx.storage.get('son|' + url.searchParams.get('oda'));
+      return new Response(JSON.stringify(v && v.from !== id ? { n: v.n, text: v.text } : { n: 0 }), { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (url.pathname === '/oda') return this.join(request, url.searchParams.get('oda'), id);
     const token = url.searchParams.get('token');
     if (request.headers.get('Upgrade') !== 'websocket' || !id || !token || id.length > 64) {
@@ -91,11 +97,22 @@ export class Hub {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(ws, text) {
+  async webSocketMessage(ws, text) {
     const a = ws.deserializeAttachment();
     if (a.oda) {
       if (text === '#hb') return ws.send('#ok');
       for (const w of this.others(a.oda, a.id)) w.send(text);
+      if (typeof text === 'string' && text.startsWith('{"t":"w",')) {
+        const m = JSON.parse(text), p = String(m.p);
+        if (p.startsWith('messages/') && m.d && !(await this.ctx.storage.get(a.oda + '|' + p))) {
+          const d = m.d, type = String((d.file && d.file.type) || '');
+          const t = d.text ? String(d.text) : d.sticker ? 'Çıkartma' : d.img ? '📷 Fotoğraf' : d.call ? '📞 Arama'
+            : type.startsWith('audio') ? '🎤 Sesli mesaj' : type.startsWith('video') ? '🎥 Video' : d.file ? '📎 Dosya' : 'Yeni mesaj';
+          await this.ctx.storage.put('son|' + a.oda, { from: a.id, n: Date.now(), text: t.slice(0, 200) });
+        }
+        await this.ctx.storage.put(a.oda + '|' + p, { from: a.id, text });
+        ws.send('#ack ' + p);
+      }
       return;
     }
     let m;

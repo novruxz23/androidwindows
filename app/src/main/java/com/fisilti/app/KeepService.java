@@ -32,6 +32,47 @@ public class KeepService extends Service {
     @Override public void run() { MainActivity.tick(); h.postDelayed(this, 7000); }
   };
 
+  /* uygulama kapalıyken 15 sn'de bir sunucuya yeni mesaj var mı diye sorar */
+  private final Runnable poll = new Runnable() {
+    @Override public void run() { new Thread(KeepService.this::check).start(); h.postDelayed(this, 15000); }
+  };
+
+  private void check() {
+    try {
+      android.content.SharedPreferences sp = getSharedPreferences("a3a", 0);
+      String url = sp.getString("url", null);
+      if (url == null) return;
+      java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+      c.setConnectTimeout(8000);
+      c.setReadTimeout(8000);
+      org.json.JSONObject o;
+      try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
+        o = new org.json.JSONObject(r.readLine());
+      }
+      long n = o.getLong("n");
+      if (n <= sp.getLong("seen", 0)) return;
+      sp.edit().putLong("seen", n).apply();
+      if (MainActivity.inst == null) notifyMsg(sp.getString("who", "Sevgilim 🤍"), o.optString("text"));
+    } catch (Exception e) {}
+  }
+
+  private void notifyMsg(String who, String text) {
+    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+    android.net.Uri tone = android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.msg_tone);
+    Notification.Builder b;
+    if (Build.VERSION.SDK_INT >= 26) {
+      NotificationChannel ch = new NotificationChannel("msg2", "Mesajlar", NotificationManager.IMPORTANCE_HIGH);
+      ch.setSound(tone, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
+      ch.enableVibration(true);
+      nm.createNotificationChannel(ch);
+      b = new Notification.Builder(this, "msg2");
+    } else {
+      b = new Notification.Builder(this).setSound(tone).setPriority(Notification.PRIORITY_HIGH);
+    }
+    nm.notify(2, b.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(who).setContentText(text).setAutoCancel(true)
+        .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
+  }
+
   @Override public IBinder onBind(Intent i) { return null; }
 
   private boolean hasLoc() {
@@ -113,11 +154,14 @@ public class KeepService extends Service {
     if (loc) startLocation();
     h.removeCallbacks(tick);
     h.postDelayed(tick, 3000);
+    h.removeCallbacks(poll);
+    h.postDelayed(poll, 3000);
     return START_STICKY;
   }
 
   @Override public void onDestroy() {
     h.removeCallbacks(tick);
+    h.removeCallbacks(poll);
     try { if (lm != null && ll != null) lm.removeUpdates(ll); } catch (Exception e) {}
     ll = null;
     super.onDestroy();

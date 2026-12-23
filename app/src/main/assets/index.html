@@ -155,6 +155,7 @@ button { font: inherit; color: inherit; }
 .tick { display: none; }
 .me .tick { display: block; }
 .me.pending .tick { visibility: hidden; }
+.me.pending .meta::after { content: '🕓'; }
 .rbar { display: flex; align-items: center; gap: 8px; margin: 6px 12px 0; padding: 6px 6px 6px 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); }
 .rbar[hidden] { display: none; }
 .rq { flex: 1; min-width: 0; display: grid; font-size: 13px; }
@@ -1837,7 +1838,7 @@ window.__kv = (() => {
     const persist = () => { try { window.__kv.set(JSON.stringify(store)); } catch (e) {} flush(); };
     load();
     const tabId = fslId();
-    let flush = () => {}, pushAsset = () => {}, pull = () => null;
+    let push = () => {}, flush = () => {}, pushAsset = () => {}, pull = () => null;
     const send = (m) => { try { bc && bc.postMessage(Object.assign({ from: tabId }, m)); } catch (e) {} };
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const merge = (a, b) => {
@@ -1848,12 +1849,16 @@ window.__kv = (() => {
     const subs = new Set();
     const notify = () => subs.forEach((f) => f());
     const dir = (p) => p.slice(0, p.lastIndexOf('/'));
-    const mkDoc = (path) => ({ id: path.slice(path.lastIndexOf('/') + 1), exists: true, data: () => clone(store[path]), metadata: { hasPendingWrites: false, fromCache: false } });
+    /* sunucuya henüz ulaşmayan mesajlar */
+    const waiting = new Set(JSON.parse(localStorage.getItem('fisilti-wait') || '[]'));
+    const keepW = () => localStorage.setItem('fisilti-wait', JSON.stringify([...waiting]));
+    const mark = (p) => { if (p.indexOf('messages/') === 0 && !(p in store)) { waiting.add(p); keepW(); } };
+    const mkDoc = (path) => ({ id: path.slice(path.lastIndexOf('/') + 1), exists: true, data: () => clone(store[path]), metadata: { hasPendingWrites: waiting.has(path), fromCache: false } });
     const docRef = (path) => ({
       id: path.slice(path.lastIndexOf('/') + 1),
-      async set(d) { store[path] = clone(d); persist(); notify(); send({ t: 'db' }); },
-      async update(d) { store[path] = merge(store[path] || {}, clone(d)); persist(); notify(); send({ t: 'db' }); },
-      async delete() { delete store[path]; persist(); notify(); send({ t: 'db' }); },
+      async set(d) { mark(path); store[path] = clone(d); persist(); push(path); notify(); send({ t: 'db' }); },
+      async update(d) { store[path] = merge(store[path] || {}, clone(d)); persist(); push(path); notify(); send({ t: 'db' }); },
+      async delete() { delete store[path]; waiting.delete(path); keepW(); persist(); push(path); notify(); send({ t: 'db' }); },
       onSnapshot(cb) {
         const run = () => cb(path in store ? mkDoc(path) : { exists: false, data: () => null, metadata: { fromCache: false } });
         subs.add(run); setTimeout(run, 0);
@@ -2005,6 +2010,8 @@ window.__kv = (() => {
         }
         /* mesajlar Cloudflare odasından geçer: telefonların birbirine doğrudan bağlanması gerekmez */
         const net = { up: false, ch: null };
+        /* uygulama kapalıyken bildirim için servise oda adresini ver */
+        try { window.AndroidScreen.setRoom(window.FSL_TURN_URL + '/yeni?oda=' + pair.pid + '&id=' + fslId()); } catch (e) {}
         const drop = () => { const c = net.ch; net.ch = null; if (c) { c.readyState = 'closed'; c.onclose && c.onclose(); } };
         const connect = () => {
           const ws = new WebSocket(window.FSL_TURN_URL.replace(/^http/, 'ws') + '/oda?oda=' + pair.pid + '&id=' + fslId());
@@ -2012,18 +2019,26 @@ window.__kv = (() => {
           ws.binaryType = 'arraybuffer';
           const end = () => { if (over) return; over = true; clearInterval(hb); net.up = false; drop(); try { ws.close(); } catch (e) {} setTimeout(connect, 2000); };
           const hb = setInterval(() => { if (Date.now() - seen > 30000) return end(); if (ws.readyState === 1) ws.send('#hb'); }, 8000);
-          ws.onopen = () => { net.up = true; seen = Date.now(); };
+          push = (p) => { if (ws.readyState === 1 && p.indexOf('signals/') !== 0) ws.send(JSON.stringify({ t: 'w', p, d: p in store ? store[p] : null })); };
+          ws.onopen = () => { net.up = true; seen = Date.now(); waiting.forEach(push); };
           ws.onclose = end;
           ws.onmessage = (e) => {
             seen = Date.now();
             if (e.data === '#ok') return;
+            if (typeof e.data === 'string' && e.data.startsWith('#ack ')) { if (waiting.delete(e.data.slice(5))) { keepW(); notify(); } return; }
             if (e.data === '#gone') return drop();
             if (e.data === '#peer') {
               drop();
               net.ch = { readyState: 'open', get bufferedAmount() { return ws.bufferedAmount; }, send: (d) => ws.send(d) };
               return wire(net.ch);
             }
-            net.ch && net.ch.onmessage({ data: e.data });
+            if (net.ch) return net.ch.onmessage({ data: e.data });
+            if (typeof e.data !== 'string') return;
+            let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+            if (m.t !== 'w') return;
+            if (m.d === null) delete store[m.p]; else store[m.p] = m.d;
+            try { window.__kv.set(JSON.stringify(store)); } catch (x) {}
+            notify();
           };
         };
         connect();
@@ -3223,6 +3238,7 @@ window.__kv = (() => {
       const p = await rawWho(uid);
       const n = nickFor(uid) || p.name || '';
       nameBtn.textContent = n || 'Sevgilim 🤍';
+    try { window.AndroidScreen.setWho(nameBtn.textContent); } catch (e) {}
       nameBtn.classList.toggle('unset', !n);
       const ph = p.avatarUrl || '';
       if (ph && pfpImg.getAttribute('src') !== ph) pfpImg.src = ph;
