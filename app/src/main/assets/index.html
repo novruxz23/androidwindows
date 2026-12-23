@@ -1994,31 +1994,39 @@ window.__kv = (() => {
         if (pair.fix && !pair.met) {
           const w = document.createElement('div'); w.id = 'bekle'; w.className = 'sheet';
           w.style.cssText = 'z-index:2147483000;align-items:center;justify-content:center;background:var(--bg,#fbc9e3)';
-          w.innerHTML = '<div class="sheet-card"><div style="font-size:64px;animation:kalp 1s ease-in-out infinite">💗</div><p style="font:700 20px var(--body)">geliyorummmmmm sevgilimmmmmmmmm bekleeee😍🤍</p></div><style>@keyframes kalp{50%{transform:scale(1.25)}}</style>';
+          w.innerHTML = '<div class="sheet-card"><div style="font-size:64px;animation:kalp 1s ease-in-out infinite">💗</div><p style="font:700 20px var(--body)">geliyorummmmmm sevgilimmmmmmmmm bekleeee😍🤍</p><pre id="tani" style="font:13px/1.6 monospace;text-align:left;white-space:pre-wrap"></pre><button class="sheet-btn" type="button" id="geri">Kod ekranına dön</button></div><style>@keyframes kalp{50%{transform:scale(1.25)}}</style>';
           document.body.append(w);
+          w.querySelector('#geri').onclick = () => { localStorage.removeItem('fisilti-pair'); location.reload(); };
           const t = setInterval(() => {
+            w.querySelector('#tani').textContent = 'sürüm 2.7\nsunucu: ' + (net.up ? 'bağlı' : 'bağlanıyor…') + '\nsevgilin: ' + (net.ch ? 'burada' : 'henüz yok');
             if (!live().some((c) => c.ppAt && c.id !== tabId)) return;
             clearInterval(t); pair.met = 1; localStorage.setItem('fisilti-pair', JSON.stringify(pair)); w.remove();
           }, 300);
         }
-        const nets = SERVERS.map((x, n) => ({ n, slot: pair.r, L: null, dc: null, at: 0 }));
-        const start = (net) => {
-          net.L = Link('fp' + pair.pid + net.slot, wire, () => {
-            net.L.close();
-            /* gizli kelimede yer doluysa diğer yeri al */
-            if (pair.fix) net.slot = net.slot === 'a' ? 'b' : 'a';
-            setTimeout(() => start(net), pair.fix ? 1500 : 10000);
-          }, net.n);
+        /* mesajlar Cloudflare odasından geçer: telefonların birbirine doğrudan bağlanması gerekmez */
+        const net = { up: false, ch: null };
+        const drop = () => { const c = net.ch; net.ch = null; if (c) { c.readyState = 'closed'; c.onclose && c.onclose(); } };
+        const connect = () => {
+          const ws = new WebSocket(window.FSL_TURN_URL.replace(/^http/, 'ws') + '/oda?oda=' + pair.pid + '&id=' + fslId());
+          let seen = Date.now(), over = false;
+          ws.binaryType = 'arraybuffer';
+          const end = () => { if (over) return; over = true; clearInterval(hb); net.up = false; drop(); try { ws.close(); } catch (e) {} setTimeout(connect, 2000); };
+          const hb = setInterval(() => { if (Date.now() - seen > 30000) return end(); if (ws.readyState === 1) ws.send('#hb'); }, 8000);
+          ws.onopen = () => { net.up = true; seen = Date.now(); };
+          ws.onclose = end;
+          ws.onmessage = (e) => {
+            seen = Date.now();
+            if (e.data === '#ok') return;
+            if (e.data === '#gone') return drop();
+            if (e.data === '#peer') {
+              drop();
+              net.ch = { readyState: 'open', get bufferedAmount() { return ws.bufferedAmount; }, send: (d) => ws.send(d) };
+              return wire(net.ch);
+            }
+            net.ch && net.ch.onmessage({ data: e.data });
+          };
         };
-        nets.forEach(start);
-        let turn = 0;
-        setInterval(() => {
-          if (live().length) return;
-          const net = nets[turn++ % nets.length];
-          if (net.slot !== 'b') return;
-          if (Date.now() - net.at < (net.dc && net.dc.readyState === 'connecting' ? 25000 : 8000)) return;
-          net.at = Date.now(); net.L.dial('fp' + pair.pid + 'a').then((dc) => { net.dc = dc; wire(dc); }).catch(() => {});
-        }, 3000);
+        connect();
         setInterval(() => tx({ t: 'pr', p: mine, id: tabId }), 3000);
       }
       return {
