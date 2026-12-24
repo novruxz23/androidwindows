@@ -53,6 +53,11 @@ public class KeepService extends Service {
       try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()))) {
         o = new org.json.JSONObject(r.readLine());
       }
+      long ara = o.optLong("ara");
+      if (ara > 0 && yeniAra(this, ara) && !MainActivity.shown) {
+        String kim = sp.getString("who", "Sevgilim 🤍");
+        h.post(() -> PushService.arama(this, kim));
+      }
       long n = o.getLong("n");
       if (!yeni(this, n)) return;
       if (!MainActivity.shown) notifyMsg(this, sp.getString("who", "Sevgilim 🤍"), o.optString("text"));
@@ -63,6 +68,14 @@ public class KeepService extends Service {
     android.content.SharedPreferences sp = c.getSharedPreferences("a3a", 0);
     if (n <= sp.getLong("seen", 0)) return false;
     sp.edit().putLong("seen", n).commit();
+    return true;
+  }
+
+  /* aynı arama hem Firebase'den hem sorgudan gelirse bir kez çalsın */
+  static synchronized boolean yeniAra(Context c, long n) {
+    android.content.SharedPreferences sp = c.getSharedPreferences("a3a", 0);
+    if (n <= sp.getLong("aran", 0)) return false;
+    sp.edit().putLong("aran", n).commit();
     return true;
   }
 

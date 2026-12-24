@@ -192,49 +192,14 @@ public class MainActivity extends Activity {
             }
         } });
     }
-    @JavascriptInterface public void ringStart(final String b64) { runOnUiThread(() -> startRinger(b64)); }
-    @JavascriptInterface public void ringStop() { runOnUiThread(() -> stopRinger()); }
+    @JavascriptInterface public void ringStart(final String b64) { runOnUiThread(() -> { Zil.basla(MainActivity.this); Zil.web = true; }); }
+    @JavascriptInterface public void ringStop() { runOnUiThread(() -> Zil.dur(MainActivity.this)); }
+    @JavascriptInterface public void araIptal() { Sunucu.araIptal(MainActivity.this); }
     @JavascriptInterface public void push(final String who, final String text, final String photo) { runOnUiThread(() -> showNote(who, text, photo)); }
   }
 
-  /* Gelen arama zili: alarm kanalından çalar, telefon sessizde/titreşimde olsa bile duyulur. */
-  private android.media.MediaPlayer ringer;
-  private android.os.Vibrator vib;
-  private int oldAlarmVol = -1;
-  private void startRinger(String b64) {
-    stopRinger();
-    try {
-      android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
-      int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM), cur = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM);
-      if (cur < max * 6 / 10) { oldAlarmVol = cur; am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, max * 6 / 10, 0); }
-    } catch (Exception e) { oldAlarmVol = -1; }
-    try {
-      File f = new File(getCacheDir(), "ring.mp3");
-      java.io.FileOutputStream o = new java.io.FileOutputStream(f);
-      o.write(Base64.decode(b64, Base64.DEFAULT)); o.close();
-      ringer = new android.media.MediaPlayer();
-      ringer.setAudioAttributes(new android.media.AudioAttributes.Builder()
-          .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-      ringer.setDataSource(f.getAbsolutePath());
-      ringer.setLooping(true); ringer.prepare(); ringer.start();
-    } catch (Exception e) { if (ringer != null) { try { ringer.release(); } catch (Exception x) {} } ringer = null; }
-    try {
-      vib = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
-      long[] pat = {0, 300, 150, 300, 1850};
-      if (Build.VERSION.SDK_INT >= 26) vib.vibrate(android.os.VibrationEffect.createWaveform(pat, 0)); else vib.vibrate(pat, 0);
-    } catch (Exception e) {}
-  }
-  private void stopRinger() {
-    if (ringer != null) { try { ringer.stop(); } catch (Exception e) {} try { ringer.release(); } catch (Exception e) {} ringer = null; }
-    if (vib != null) { try { vib.cancel(); } catch (Exception e) {} vib = null; }
-    if (oldAlarmVol >= 0) {
-      try { ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).setStreamVolume(android.media.AudioManager.STREAM_ALARM, oldAlarmVol, 0); } catch (Exception e) {}
-      oldAlarmVol = -1;
-    }
-  }
   @Override protected void onDestroy() {
-    stopRinger();
+    if (Zil.web) Zil.dur(this);
     if (inst == this) inst = null;
     if (web != null) web.destroy();
     super.onDestroy();
@@ -290,7 +255,7 @@ public class MainActivity extends Activity {
     if (ara) getSystemService(NotificationManager.class).cancel(4);
   }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); kilitUstu(i); }
-  @Override protected void onStop() { super.onStop(); if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false); }
+  @Override protected void onStop() { super.onStop(); foreground(false); if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false); }
 
   /* tam ekran arama izni: Android 14+'ta kurulduktan sonra bir kez istenir */
   private void tamEkranIzniSor() {
@@ -299,10 +264,18 @@ public class MainActivity extends Activity {
     }
   }
 
+  private void foreground(boolean on) {
+    if (web != null) web.evaluateJavascript("window.__fg=" + on + ";window.dispatchEvent(new Event('a3a-fg'))", null);
+  }
+
   @Override protected void onResume() {
     super.onResume();
+    foreground(true);
     getSystemService(NotificationManager.class).cancel(4);
     shown = true;
+    /* bildirimden açıldıysa sayfa aramayı alana kadar çalmaya devam eder; gelmezse susar */
+    if (Zil.caliyor() && !Zil.web)
+      new android.os.Handler(getMainLooper()).postDelayed(() -> { if (!Zil.web) Zil.dur(this); }, 12000);
     holdPip(false);
     hist.clear();
     getSystemService(NotificationManager.class).cancel(2);
@@ -372,6 +345,9 @@ public class MainActivity extends Activity {
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
+      @Override public android.graphics.Bitmap getDefaultVideoPoster() {
+        return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+      }
       @Override public void onPermissionRequest(final PermissionRequest r) {
         runOnUiThread(() -> {
           // Sadece istenen kaynağın iznini sor: sesli aramada kamera izni gerekmez.
@@ -408,7 +384,13 @@ public class MainActivity extends Activity {
             else { go = Intent.createChooser(p.createIntent(), "Seç"); go.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cam}); }
           } catch (Exception e) { camUri = null; go = null; }
         }
-        if (go == null) go = Intent.createChooser(p.createIntent(), "Seç");
+        if (go == null) {
+          Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+          if (acc.contains("image") && acc.contains("video")) pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+          else pick = p.createIntent();
+          if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+          go = Intent.createChooser(pick, "Seç");
+        }
         holdPip(true);
         try { startActivityForResult(go, 7); } catch (Exception e) { holdPip(false); chooser = null; return false; }
         return true;
@@ -448,7 +430,10 @@ public class MainActivity extends Activity {
     if (req == 7 && chooser != null) {
       Uri[] out;
       if (res == RESULT_OK && (data == null || (data.getData() == null && data.getClipData() == null)) && camUri != null) out = new Uri[]{camUri};
-      else out = WebChromeClient.FileChooserParams.parseResult(res, data);
+      else if (res == RESULT_OK && data != null && data.getClipData() != null) {
+        out = new Uri[data.getClipData().getItemCount()];
+        for (int i = 0; i < out.length; i++) out[i] = data.getClipData().getItemAt(i).getUri();
+      } else out = WebChromeClient.FileChooserParams.parseResult(res, data);
       chooser.onReceiveValue(out);
       chooser = null;
     } else if (req == 8) {

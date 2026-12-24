@@ -102,7 +102,14 @@ export class Hub {
       const v = await this.ctx.storage.get('bilgi|' + b.oda + '|' + u.o.id);
       if (v) out = { ...v.tel, n: v.n, yas: Date.now() - v.n };
     } else if (path === '/ara') {
-      await this.push(b.oda, b.id, { tur: 'ara' }, '30s');
+      if (b.iptal) {
+        await this.ctx.storage.delete('ara|' + b.oda);
+        await this.push(b.oda, b.id, { tur: 'iptal' }, '30s');
+      } else {
+        const n = Date.now();
+        await this.ctx.storage.put('ara|' + b.oda, { from: b.id, n });
+        await this.push(b.oda, b.id, { tur: 'ara', n: String(n) }, '30s');
+      }
     }
     return new Response(JSON.stringify(out), { headers: { 'Cache-Control': 'no-store' } });
   }
@@ -156,7 +163,10 @@ export class Hub {
     const id = url.searchParams.get('id');
     if (url.pathname === '/yeni') {
       const v = await this.ctx.storage.get('son|' + url.searchParams.get('oda'));
-      return new Response(JSON.stringify(v && v.from !== id ? { n: v.n, text: v.text } : { n: 0 }), { headers: { 'Cache-Control': 'no-store' } });
+      const out = v && v.from !== id ? { n: v.n, text: v.text } : { n: 0 };
+      const a = await this.ctx.storage.get('ara|' + url.searchParams.get('oda'));
+      if (a && a.from !== id && Date.now() - a.n < 35000) out.ara = a.n;
+      return new Response(JSON.stringify(out), { headers: { 'Cache-Control': 'no-store' } });
     }
     if (url.pathname === '/oda') return this.join(request, url.searchParams.get('oda'), id);
     const token = url.searchParams.get('token');

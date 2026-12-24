@@ -44,7 +44,7 @@ public class ScreenService extends Service {
     mp = m.getMediaProjection(in.getIntExtra("c", 0), (Intent) in.getParcelableExtra("d"));
     mp.registerCallback(new MediaProjection.Callback() { @Override public void onStop() { end(true); } }, null);
     DisplayMetrics dm = getResources().getDisplayMetrics();
-    float sc = Math.min(1f, 720f / Math.min(dm.widthPixels, dm.heightPixels));
+    float sc = Math.min(1f, 540f / Math.min(dm.widthPixels, dm.heightPixels));
     final int w = ((int) (dm.widthPixels * sc)) & ~1, h = ((int) (dm.heightPixels * sc)) & ~1;
     ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
     ht = new HandlerThread("scr"); ht.start();
@@ -55,14 +55,14 @@ public class ScreenService extends Service {
       if (im == null) return;
       try {
         long t = System.currentTimeMillis();
-        if (t - last < 120) return;
+        if (t - last < 125) return;
         last = t;
         Image.Plane p = im.getPlanes()[0];
         Bitmap b = Bitmap.createBitmap(p.getRowStride() / p.getPixelStride(), h, Bitmap.Config.ARGB_8888);
         b.copyPixelsFromBuffer(p.getBuffer());
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         Bitmap c = Bitmap.createBitmap(b, 0, 0, w, h);
-        c.compress(Bitmap.CompressFormat.JPEG, 55, o);
+        c.compress(Bitmap.CompressFormat.JPEG, 45, o);
         b.recycle(); c.recycle();
         MainActivity.frame(Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
       } finally { im.close(); }

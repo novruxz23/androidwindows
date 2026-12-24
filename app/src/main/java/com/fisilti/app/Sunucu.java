@@ -69,6 +69,15 @@ final class Sunucu {
   }
 
   static void ara(Context c) {
-    arka(() -> { try { istek(c, "/ara", new JSONObject()); } catch (Exception e) {} });
+    arka(() -> {
+      for (int i = 0; i < 4; i++) {
+        try { if (istek(c, "/ara", new JSONObject()) != null) return; } catch (Exception e) {}
+        try { Thread.sleep(1500); } catch (InterruptedException e) { return; }
+      }
+    });
+  }
+
+  static void araIptal(Context c) {
+    arka(() -> { try { istek(c, "/ara", new JSONObject().put("iptal", true)); } catch (Exception e) {} });
   }
 }
