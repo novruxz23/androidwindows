@@ -4,7 +4,7 @@
 //   TURN_API_TOKEN  (Secret) : Cloudflare TURN API Token
 export default {
   async fetch(request, env) {
-    if (['/peerjs', '/durum', '/oda', '/yeni'].includes(new URL(request.url).pathname)) {
+    if (['/peerjs', '/durum', '/oda', '/yeni', '/kayit', '/bilgi', '/karsi', '/ara', '/sifirla'].includes(new URL(request.url).pathname)) {
       return env.HUB.get(env.HUB.idFromName('main')).fetch(request);
     }
     const cors = {
@@ -36,7 +36,76 @@ export class Signal { constructor() {} }
 
 // Eşleştirme sunucusu: iki telefonun mesajlarını birbirine iletir.
 export class Hub {
-  constructor(ctx) { this.ctx = ctx; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+
+  /* Her odada en çok iki telefon kayıt olabilir; her biri kendi gizli anahtarıyla tanınır. */
+  async uye(b) {
+    if (!b.oda || !b.id || !b.k) return null;
+    const list = (await this.ctx.storage.get('uye|' + b.oda)) || [];
+    let u = list.find((x) => x.k === b.k);
+    if (!u) {
+      if (list.length >= 2) return null;
+      u = { k: b.k };
+      list.push(u);
+    }
+    u.id = b.id;
+    if (b.token) u.token = b.token;
+    await this.ctx.storage.put('uye|' + b.oda, list);
+    return { ben: u, o: list.find((x) => x !== u) };
+  }
+
+  /* Firebase'e "karşı telefonu uyandır" der. FB_SERVICE_ACCOUNT gizli değişkeni gerekir. */
+  async push(oda, from, data, ttl) {
+    try {
+      const u = ((await this.ctx.storage.get('uye|' + oda)) || []).find((x) => x.id !== from && x.token);
+      if (!u || !this.env.FB_SERVICE_ACCOUNT) return;
+      const sa = JSON.parse(this.env.FB_SERVICE_ACCOUNT);
+      const r = await fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + (await this.erisim(sa)), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: { token: u.token, data, android: { priority: 'HIGH', ttl } } }),
+      });
+      if (!r.ok) console.log('fcm', r.status, await r.text());
+    } catch (e) { console.log('fcm', String(e)); }
+  }
+
+  async erisim(sa) {
+    const now = Math.floor(Date.now() / 1000);
+    if (this.jeton && this.jetonBitis > now + 60) return this.jeton;
+    const b64 = (v) => btoa(typeof v === 'string' ? v : String.fromCharCode(...new Uint8Array(v))).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    const govde = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64(JSON.stringify({
+      iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+    const der = Uint8Array.from(atob(sa.private_key.replace(/-----[^-]+-----|\s/g, '')), (c) => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+    const imza = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(govde));
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: govde + '.' + b64(imza) }),
+    });
+    const j = await r.json();
+    if (!j.access_token) throw new Error('jeton alinamadi');
+    this.jeton = j.access_token;
+    this.jetonBitis = now + j.expires_in;
+    return this.jeton;
+  }
+
+  async telefon(path, b) {
+    const u = await this.uye(b);
+    if (!u) return new Response('yetkisiz', { status: 403 });
+    let out = {};
+    if (path === '/bilgi') {
+      const k = 'bilgi|' + b.oda + '|' + b.id;
+      if (b.tel && Object.keys(b.tel).length) await this.ctx.storage.put(k, { n: Date.now(), tel: b.tel });
+      else await this.ctx.storage.delete(k);
+    } else if (path === '/karsi' && u.o) {
+      const v = await this.ctx.storage.get('bilgi|' + b.oda + '|' + u.o.id);
+      if (v) out = { ...v.tel, n: v.n, yas: Date.now() - v.n };
+    } else if (path === '/ara') {
+      await this.push(b.oda, b.id, { tur: 'ara' }, '30s');
+    }
+    return new Response(JSON.stringify(out), { headers: { 'Cache-Control': 'no-store' } });
+  }
 
   find(id) {
     return this.ctx.getWebSockets(id).filter((w) => w.readyState === 1).pop();
@@ -71,6 +140,18 @@ export class Hub {
       const n = this.ctx.getWebSockets()
         .filter((w) => w.readyState === 1 && w.deserializeAttachment().oda === 'nvrxkalpada').length;
       return new Response('bagli telefon: ' + n, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (['/kayit', '/bilgi', '/karsi', '/ara'].includes(url.pathname)) {
+      if (request.method !== 'POST') return new Response('post gerekli', { status: 405 });
+      let b;
+      try { b = await request.json(); } catch (e) { return new Response('hata', { status: 400 }); }
+      return this.telefon(url.pathname, b);
+    }
+    /* uygulamayı silip yeniden kurunca kayıtları sıfırlamak için */
+    if (url.pathname === '/sifirla') {
+      if (!this.env.SIFIRLA || url.searchParams.get('k') !== this.env.SIFIRLA) return new Response('yetkisiz', { status: 403 });
+      for (const p of ['uye|', 'bilgi|']) for (const k of (await this.ctx.storage.list({ prefix: p })).keys()) await this.ctx.storage.delete(k);
+      return new Response('sifirlandi');
     }
     const id = url.searchParams.get('id');
     if (url.pathname === '/yeni') {
@@ -108,7 +189,9 @@ export class Hub {
           const d = m.d, type = String((d.file && d.file.type) || '');
           const t = d.text ? String(d.text) : d.sticker ? 'Çıkartma' : d.img ? '📷 Fotoğraf' : d.call ? '📞 Arama'
             : type.startsWith('audio') ? '🎤 Sesli mesaj' : type.startsWith('video') ? '🎥 Video' : d.file ? '📎 Dosya' : 'Yeni mesaj';
-          await this.ctx.storage.put('son|' + a.oda, { from: a.id, n: Date.now(), text: t.slice(0, 200) });
+          const n = Date.now();
+          await this.ctx.storage.put('son|' + a.oda, { from: a.id, n, text: t.slice(0, 200) });
+          this.ctx.waitUntil(this.push(a.oda, a.id, { tur: 'msg', n: String(n), text: t.slice(0, 200) }, '86400s'));
         }
         await this.ctx.storage.put(a.oda + '|' + p, { from: a.id, text });
         ws.send('#ack ' + p);

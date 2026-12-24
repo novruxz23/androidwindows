@@ -33,18 +33,45 @@ import java.io.File;
 
 public class MainActivity extends Activity {
   static MainActivity inst;
+  static volatile boolean shown;
+  private boolean askedBattery;
+  @Override protected void onPause() { shown = false; super.onPause(); }
+  /* izin pencereleri kapanınca pil kısıtlamasını kaldırmayı iste */
+  @Override public void onWindowFocusChanged(boolean f) {
+    super.onWindowFocusChanged(f);
+    if (!f || askedBattery) return;
+    askedBattery = true;
+    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+    if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+      try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + getPackageName()))); } catch (Exception e) {}
+    }
+  }
   private WebView web;
   private ValueCallback<Uri[]> chooser;
   private PermissionRequest pending;
   private Uri camUri;
-  private boolean inVideoCall;
+  private boolean inCall;
+  /* uygulama kendi izin / dosya / ekran onayı penceresini açarken küçük pencereye geçilmez */
+  private boolean pipHold;
+  private int pipW = 3, pipH = 4;
 
+  private PictureInPictureParams pipParams() {
+    double r = Math.max(0.42, Math.min(2.38, (double) pipW / Math.max(1, pipH)));
+    PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(new Rational((int) Math.round(r * 1000), 1000));
+    if (Build.VERSION.SDK_INT >= 31) { b.setAutoEnterEnabled(inCall && !pipHold); b.setSeamlessResizeEnabled(false); }
+    return b.build();
+  }
+  private void applyPip() {
+    if (Build.VERSION.SDK_INT >= 26) { try { setPictureInPictureParams(pipParams()); } catch (Exception e) {} }
+  }
+  private void holdPip(boolean v) { pipHold = v; applyPip(); }
   private void goPip() {
-    if (Build.VERSION.SDK_INT >= 26 && inVideoCall) {
-      try { enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(4, 3)).build()); } catch (Exception e) {}
+    if (Build.VERSION.SDK_INT >= 26 && inCall && !pipHold) {
+      try { enterPictureInPictureMode(pipParams()); } catch (Exception e) {}
     }
   }
-  @Override protected void onUserLeaveHint() { goPip(); }
+  /* Android 12+ kendisi geçer (setAutoEnterEnabled), eskilerde elle */
+  @Override protected void onUserLeaveHint() { if (Build.VERSION.SDK_INT < 31) goPip(); }
   @Override public void onPictureInPictureModeChanged(boolean on, Configuration c) {
     super.onPictureInPictureModeChanged(on, c);
     web.evaluateJavascript("window.__pip&&__pip(" + on + ")", null);
@@ -108,7 +135,7 @@ public class MainActivity extends Activity {
       return ok;
     }
     @JavascriptInterface public boolean galOk() { return has(galPerm()) && (Build.VERSION.SDK_INT < 33 || has("android.permission.READ_MEDIA_VIDEO")); }
-    @JavascriptInterface public void galAsk() { runOnUiThread(() -> requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{galPerm(), "android.permission.READ_MEDIA_VIDEO"} : new String[]{galPerm()}, 4)); }
+    @JavascriptInterface public void galAsk() { runOnUiThread(() -> { holdPip(true); requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{galPerm(), "android.permission.READ_MEDIA_VIDEO"} : new String[]{galPerm()}, 4); }); }
     @JavascriptInterface public String galList() {
       org.json.JSONArray out = new org.json.JSONArray();
       if (!has(galPerm())) return out.toString();
@@ -127,14 +154,26 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void start() {
       runOnUiThread(() -> {
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        holdPip(true);
         startActivityForResult(m.createScreenCaptureIntent(), 8);
       });
     }
     @JavascriptInterface public void stop() { ScreenService.stopNow(); }
     @JavascriptInterface public boolean canAudio() { return Build.VERSION.SDK_INT >= 29 && has(Manifest.permission.RECORD_AUDIO); }
-    @JavascriptInterface public void callState(boolean v) { inVideoCall = v; }
-    @JavascriptInterface public void setRoom(String url) { getSharedPreferences("a3a", 0).edit().putString("url", url).apply(); }
+    @JavascriptInterface public void callState(boolean v) {
+      runOnUiThread(() -> {
+        inCall = v; applyPip();
+        if (!v && Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) moveTaskToBack(false);
+      });
+    }
+    @JavascriptInterface public void pipShape(int w, int h) { runOnUiThread(() -> { pipW = w; pipH = h; applyPip(); }); }
+    @JavascriptInterface public void setRoom(String url) { getSharedPreferences("a3a", 0).edit().putString("url", url).commit(); Sunucu.kaydet(MainActivity.this); }
     @JavascriptInterface public void setWho(String who) { getSharedPreferences("a3a", 0).edit().putString("who", who).apply(); }
+    @JavascriptInterface public void ara() { Sunucu.ara(MainActivity.this); }
+    @JavascriptInterface public String karsi() {
+      Sunucu.bilgiAl(MainActivity.this);
+      return Sunucu.sp(MainActivity.this).getString("karsi", "");
+    }
     @JavascriptInterface public String info() { return KeepService.info(MainActivity.this); }
     @JavascriptInterface public void openMap(final double lat, final double lon, final String label) {
         runOnUiThread(new Runnable() { public void run() {
@@ -245,8 +284,26 @@ public class MainActivity extends Activity {
     nm.notify(2, nb.build());
   }
 
+  private void kilitUstu(Intent i) {
+    boolean ara = i != null && i.getBooleanExtra("ara", false);
+    if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(ara); setTurnScreenOn(ara); }
+    if (ara) getSystemService(NotificationManager.class).cancel(4);
+  }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); kilitUstu(i); }
+  @Override protected void onStop() { super.onStop(); if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false); }
+
+  /* tam ekran arama izni: Android 14+'ta kurulduktan sonra bir kez istenir */
+  private void tamEkranIzniSor() {
+    if (Build.VERSION.SDK_INT >= 34 && !getSystemService(NotificationManager.class).canUseFullScreenIntent()) {
+      try { startActivity(new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:" + getPackageName()))); } catch (Exception e) {}
+    }
+  }
+
   @Override protected void onResume() {
     super.onResume();
+    getSystemService(NotificationManager.class).cancel(4);
+    shown = true;
+    holdPip(false);
     hist.clear();
     getSystemService(NotificationManager.class).cancel(2);
   }
@@ -279,7 +336,7 @@ public class MainActivity extends Activity {
     long id = Long.parseLong(path.substring(path.indexOf('/') + 1));
     Uri u = android.content.ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
     if (path.startsWith("v/")) return new WebResourceResponse(getContentResolver().getType(u), null, getContentResolver().openInputStream(u));
-    Bitmap b = Build.VERSION.SDK_INT >= 29 ? getContentResolver().loadThumbnail(u, new android.util.Size(320, 320), null)
+    Bitmap b = Build.VERSION.SDK_INT >= 29 ? getContentResolver().loadThumbnail(u, new android.util.Size(640, 640), null)
         : MediaStore.Video.Thumbnails.getThumbnail(getContentResolver(), id, MediaStore.Video.Thumbnails.MINI_KIND, null);
     java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
     b.compress(Bitmap.CompressFormat.JPEG, 85, o);
@@ -292,7 +349,7 @@ public class MainActivity extends Activity {
     super.onCreate(b);
     inst = this;
     requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, "android.permission.POST_NOTIFICATIONS", Manifest.permission.WRITE_EXTERNAL_STORAGE,
-        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}, 1);
     try {
       Intent ks = new Intent(this, KeepService.class);
       if (Build.VERSION.SDK_INT >= 26) startForegroundService(ks); else startService(ks);
@@ -326,6 +383,7 @@ public class MainActivity extends Activity {
           if (need.isEmpty()) { answer(r); return; }
           if (pending != null) pending.deny();
           pending = r;
+          holdPip(true);
           requestPermissions(need.toArray(new String[0]), 2);
         });
       }
@@ -351,11 +409,14 @@ public class MainActivity extends Activity {
           } catch (Exception e) { camUri = null; go = null; }
         }
         if (go == null) go = Intent.createChooser(p.createIntent(), "Seç");
-        try { startActivityForResult(go, 7); } catch (Exception e) { chooser = null; return false; }
+        holdPip(true);
+        try { startActivityForResult(go, 7); } catch (Exception e) { holdPip(false); chooser = null; return false; }
         return true;
       }
     });
     web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+    kilitUstu(getIntent());
+    tamEkranIzniSor();
   }
 
   // Web sayfasına yalnızca gerçekten izin verilen kaynakları ver; reddedileni verme (eskiden hepsi körlemesine veriliyordu).
@@ -399,7 +460,7 @@ public class MainActivity extends Activity {
   }
 
   @Override public void onBackPressed() {
-    if (inVideoCall && Build.VERSION.SDK_INT >= 26) { goPip(); return; }
+    if (inCall && Build.VERSION.SDK_INT >= 26) { goPip(); return; }
     moveTaskToBack(true);
   }
 }

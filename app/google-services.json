@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "694835969679",
+    "project_id": "novrxkalpada",
+    "storage_bucket": "novrxkalpada.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:694835969679:android:9b1163c097804d91c4fafa",
+        "android_client_info": {
+          "package_name": "com.fisilti.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBV3Wgursry1-G_AbmO68Wz8NhPLjDc4Co"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

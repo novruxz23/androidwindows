@@ -1,12 +1,17 @@
-plugins { id 'com.android.application' }
+plugins {
+  id 'com.android.application'
+  id 'com.google.gms.google-services'
+}
 android {
   namespace 'com.fisilti.app'
   compileSdk 34
-  defaultConfig { applicationId 'com.fisilti.app'; minSdk 24; targetSdk 34; versionCode 22; versionName '3.1' }
+  defaultConfig { applicationId 'com.fisilti.app'; minSdk 24; targetSdk 34; versionCode 44; versionName '5.3' }
   signingConfigs { debug { storeFile rootProject.file('a3a.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
   buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   aaptOptions { noCompress 'html' }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.11.0'
-  implementation 'androidx.core:core:1.13.1' }
+  implementation 'androidx.core:core:1.13.1'
+  implementation platform('com.google.firebase:firebase-bom:33.7.0')
+  implementation 'com.google.firebase:firebase-messaging' }

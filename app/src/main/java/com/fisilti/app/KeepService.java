@@ -25,16 +25,20 @@ public class KeepService extends Service {
   static volatile long fixAt;
   static volatile boolean hasFix;
 
+  private int sayac;
   private LocationManager lm;
   private LocationListener ll;
   private final Handler h = new Handler(Looper.getMainLooper());
   private final Runnable tick = new Runnable() {
-    @Override public void run() { MainActivity.tick(); h.postDelayed(this, 7000); }
+    @Override public void run() { MainActivity.tick();
+      if (++sayac % 3 == 0) Sunucu.bilgiGonder(KeepService.this);
+      if (sayac % 30 == 1) Sunucu.kaydet(KeepService.this);
+      h.postDelayed(this, 7000); }
   };
 
   /* uygulama kapalıyken 15 sn'de bir sunucuya yeni mesaj var mı diye sorar */
   private final Runnable poll = new Runnable() {
-    @Override public void run() { new Thread(KeepService.this::check).start(); h.postDelayed(this, 15000); }
+    @Override public void run() { new Thread(KeepService.this::check).start(); h.postDelayed(this, 3000); }
   };
 
   private void check() {
@@ -50,27 +54,33 @@ public class KeepService extends Service {
         o = new org.json.JSONObject(r.readLine());
       }
       long n = o.getLong("n");
-      if (n <= sp.getLong("seen", 0)) return;
-      sp.edit().putLong("seen", n).apply();
-      if (MainActivity.inst == null) notifyMsg(sp.getString("who", "Sevgilim 🤍"), o.optString("text"));
+      if (!yeni(this, n)) return;
+      if (!MainActivity.shown) notifyMsg(this, sp.getString("who", "Sevgilim 🤍"), o.optString("text"));
     } catch (Exception e) {}
   }
 
-  private void notifyMsg(String who, String text) {
-    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-    android.net.Uri tone = android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.msg_tone);
+  static synchronized boolean yeni(Context c, long n) {
+    android.content.SharedPreferences sp = c.getSharedPreferences("a3a", 0);
+    if (n <= sp.getLong("seen", 0)) return false;
+    sp.edit().putLong("seen", n).commit();
+    return true;
+  }
+
+  static void notifyMsg(Context c, String who, String text) {
+    NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+    android.net.Uri tone = android.net.Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.msg_tone);
     Notification.Builder b;
     if (Build.VERSION.SDK_INT >= 26) {
       NotificationChannel ch = new NotificationChannel("msg2", "Mesajlar", NotificationManager.IMPORTANCE_HIGH);
       ch.setSound(tone, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
       ch.enableVibration(true);
       nm.createNotificationChannel(ch);
-      b = new Notification.Builder(this, "msg2");
+      b = new Notification.Builder(c, "msg2");
     } else {
-      b = new Notification.Builder(this).setSound(tone).setPriority(Notification.PRIORITY_HIGH);
+      b = new Notification.Builder(c).setSound(tone).setPriority(Notification.PRIORITY_HIGH);
     }
     nm.notify(2, b.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(who).setContentText(text).setAutoCancel(true)
-        .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
+        .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
   }
 
   @Override public IBinder onBind(Intent i) { return null; }
@@ -129,9 +139,9 @@ public class KeepService extends Service {
   @Override public int onStartCommand(Intent in, int f, int id) {
     if (Build.VERSION.SDK_INT >= 26)
       getSystemService(NotificationManager.class).createNotificationChannel(
-          new NotificationChannel("keep", "A<3A açık", NotificationManager.IMPORTANCE_MIN));
+          new NotificationChannel("keep2", "A<3A açık", NotificationManager.IMPORTANCE_LOW));
     boolean loc = hasLoc();
-    Notification n = (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "keep") : new Notification.Builder(this))
+    Notification n = (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "keep2") : new Notification.Builder(this))
         .setContentTitle("A<3A").setContentText(loc ? "Mesajlar ve konum için açık" : "Mesajlar için açık").setSmallIcon(android.R.drawable.stat_notify_chat)
         .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build();
     boolean ok = false;
